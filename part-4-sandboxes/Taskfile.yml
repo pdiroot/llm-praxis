@@ -29,16 +29,25 @@ tasks:
     cmds:
       - scripts/terminate.sh
 
+  # ---- Demo: steps the presenter runs on stage --------------------------
+
+  demo:incident:
+    desc: As engineer, deploy a config change that breaks /spells on test and prod
+    cmds:
+      - scripts/incident.sh
+
   # ---- Dev: checks for this folder --------------------------------------
 
   dev:check:
-    desc: Lint the shell scripts and the YAML files
+    desc: Lint the shell scripts, the YAML files and the Go code
     cmds:
-      - shellcheck -x scripts/*.sh vm/*.sh
+      - shellcheck -x scripts/*.sh vm/*.sh vm/deploy-app
       - shfmt -i 2 -d scripts vm
+      - cd app && gofmt -l . | (! grep .) && go vet ./...
       - yamllint .
 
   dev:test:
-    desc: Run the bats tests that need no running playground
+    desc: Run the bats tests and the Go tests, which need no running playground
     cmds:
       - bats tests
+      - cd app && go test ./...

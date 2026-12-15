@@ -2,8 +2,8 @@
 # ssh.sh keys | pin: the files of each persona in the demo folder.
 #
 # Each persona, `engineer` and `agent`, gets a folder in $PG_DEMO_HOME with its
-# own SSH key, SSH client config, git config and pinned host keys. The VMs get
-# the public keys from runtime/ssh.
+# own SSH key, SSH client config, git config and pinned host keys. The pipeline
+# gets its own key, `ci`, in runtime/ssh. The VMs get only runtime/ssh/pub.
 set -euo pipefail
 # shellcheck source=lib.sh
 # shellcheck source-path=SCRIPTDIR
@@ -58,7 +58,12 @@ keys() {
   local persona dir
 
   demo_home_init
-  mkdir -p "${PG_RUNTIME}/ssh"
+  mkdir -p "${PG_RUNTIME}/ssh/pub"
+  [[ -e ${PG_RUNTIME}/ssh/ci ]] ||
+    ssh-keygen -q -t ed25519 -N '' -C "ci@playground" -f "${PG_RUNTIME}/ssh/ci"
+  [[ -e ${PG_RUNTIME}/ssh/ci.pub ]] ||
+    ssh-keygen -y -f "${PG_RUNTIME}/ssh/ci" >"${PG_RUNTIME}/ssh/ci.pub"
+  cp "${PG_RUNTIME}/ssh/ci.pub" "${PG_RUNTIME}/ssh/pub/ci.pub"
 
   for persona in "${personas[@]}"; do
     dir="${PG_DEMO_HOME}/${persona}"
@@ -69,7 +74,7 @@ keys() {
       ssh-keygen -q -t ed25519 -N '' -C "${persona}@playground" -f "${dir}/id_ed25519"
     [[ -e ${dir}/id_ed25519.pub ]] ||
       ssh-keygen -y -f "${dir}/id_ed25519" >"${dir}/id_ed25519.pub"
-    cp "${dir}/id_ed25519.pub" "${PG_RUNTIME}/ssh/${persona}.pub"
+    cp "${dir}/id_ed25519.pub" "${PG_RUNTIME}/ssh/pub/${persona}.pub"
     ssh_config "${persona}" "${dir}" >"${dir}/ssh_config"
     git_config "${persona}" "${dir}" >"${dir}/gitconfig"
   done
@@ -95,6 +100,12 @@ pin() {
 [gitlab.playground.localhost]:2222 ${gitlab}
 KH
   done
+
+  # The CI jobs reach the VMs by the names that the runner gives them.
+  cat >"${PG_RUNTIME}/ssh/known_hosts_ci" <<KH
+test-ssh ${test}
+prod-ssh ${prod}
+KH
 }
 
 case "${1:-}" in

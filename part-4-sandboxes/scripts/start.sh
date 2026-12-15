@@ -45,6 +45,9 @@ provision() {
   section "🦊" "GitLab: users, group, tokens and runner"
   scripts/bootstrap.sh
 
+  section "📖" "Spellbook: push and deploy to test and prod (the first build takes minutes)"
+  scripts/app.sh
+
   # Write the marker last, so a failed first run provisions again.
   touch "${PG_RUNTIME}/.provisioned"
 }
@@ -65,4 +68,5 @@ fi
 
 section "✅" "Ready in ${SECONDS} s"
 log "GitLab: https://gitlab.playground.localhost (engineer, agent or root / P@ssw0rd)"
+log "App:    https://test.playground.localhost and https://prod.playground.localhost"
 log "VMs:    ssh -F ${PG_DEMO_HOME}/engineer/ssh_config test (or prod, or the agent folder)"

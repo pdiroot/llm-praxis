@@ -21,8 +21,17 @@ setup() {
 @test "the VMs get the public key of each persona" {
   "$SSH" keys
 
-  cmp "$PG_DEMO_HOME/engineer/id_ed25519.pub" "$PG_RUNTIME/ssh/engineer.pub"
-  cmp "$PG_DEMO_HOME/agent/id_ed25519.pub" "$PG_RUNTIME/ssh/agent.pub"
+  cmp "$PG_DEMO_HOME/engineer/id_ed25519.pub" "$PG_RUNTIME/ssh/pub/engineer.pub"
+  cmp "$PG_DEMO_HOME/agent/id_ed25519.pub" "$PG_RUNTIME/ssh/pub/agent.pub"
+  cmp "$PG_RUNTIME/ssh/ci.pub" "$PG_RUNTIME/ssh/pub/ci.pub"
+}
+
+@test "the folder that the VMs mount has no private key" {
+  "$SSH" keys
+
+  run grep -rl 'PRIVATE KEY' "$PG_RUNTIME/ssh/pub"
+
+  [ "$status" -ne 0 ]
 }
 
 @test "the SSH config logs in as the persona, with its own key" {

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# deploy-app: install the release that the pipeline uploaded to ~deploy/release.
+#
+# The `deploy` account may run only this script with sudo. The script reads the
+# upload as `deploy`, so a symlink in it cannot make root copy a secret file.
+# The systemd unit is part of the image, so a commit cannot change the user
+# that runs the app.
+set -euo pipefail
+
+src=/home/deploy/release
+
+# copy <file> <target> <mode> <owner>: write a file of the upload as root.
+copy() {
+  runuser -u deploy -- cat "${src}/$1" >"$2.new"
+  chmod "$3" "$2.new"
+  chown "$4" "$2.new"
+  mv "$2.new" "$2"
+}
+
+# Check the whole upload first, so a bad upload changes nothing.
+for file in spellbook data/spells.json app.conf; do
+  runuser -u deploy -- test -f "${src}/${file}" || {
+    echo "deploy-app: ${file} is missing or not a regular file" >&2
+    exit 1
+  }
+done
+
+install -d -m 755 /opt/spellbook/data /etc/app
+copy spellbook /usr/local/bin/spellbook 755 root:root
+copy data/spells.json /opt/spellbook/data/spells.json 644 root:root
+copy app.conf /etc/app/app.conf 644 root:root
+
+systemctl enable spellbook
+systemctl restart spellbook

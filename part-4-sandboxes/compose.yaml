@@ -76,13 +76,13 @@ services:
     volumes:
       - ssh-test:/etc/ssh
       - /sys/fs/cgroup:/sys/fs/cgroup:rw
-      - ./runtime/ssh:/pg/ssh:ro
+      - ./runtime/ssh/pub:/pg/ssh:ro
       - ./runtime/tls/ca.crt:/pg/tls/ca.crt:ro
     labels:
       - traefik.enable=true
       - traefik.http.routers.test.entrypoints=web,websecure
       - traefik.http.routers.test.rule=Host(`test.playground.localhost`) || Host(`test.playground.internal`)
-      - traefik.http.services.test.loadbalancer.server.port=80
+      - traefik.http.services.test.loadbalancer.server.port=8080
 
   prod:
     <<: *vm
@@ -93,13 +93,13 @@ services:
     volumes:
       - ssh-prod:/etc/ssh
       - /sys/fs/cgroup:/sys/fs/cgroup:rw
-      - ./runtime/ssh:/pg/ssh:ro
+      - ./runtime/ssh/pub:/pg/ssh:ro
       - ./runtime/tls/ca.crt:/pg/tls/ca.crt:ro
     labels:
       - traefik.enable=true
       - traefik.http.routers.prod.entrypoints=web,websecure
       - traefik.http.routers.prod.rule=Host(`prod.playground.localhost`) || Host(`prod.playground.internal`)
-      - traefik.http.services.prod.loadbalancer.server.port=80
+      - traefik.http.services.prod.loadbalancer.server.port=8080
 
 networks:
   # Fixed addresses, so the runner's extra_hosts survive a recreate.

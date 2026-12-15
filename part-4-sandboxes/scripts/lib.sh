@@ -109,6 +109,98 @@ uri() { jq -rn --arg t "$1" '$t|@uri'; }
 # http_code <path>: the status code of a GET, 000 when curl fails.
 http_code() { api GET "$1" -o /dev/null -w '%{http_code}' 2>/dev/null || true; }
 
+# commit_actions <project> <ref> <dir> <file>...: print the JSON actions of a
+# commit: "update" for a file that exists on <ref>, else "create".
+# It runs in $(...), where errexit is off, so a failed jq returns at once.
+commit_actions() {
+  local project=$1 ref=$2 dir=$3 file action actions='[]'
+  shift 3
+
+  for file in "$@"; do
+    action=create
+    if api GET "/projects/$project/repository/files/$(uri "$file")?ref=$(uri "$ref")" >/dev/null 2>&1; then
+      action=update
+    fi
+    actions=$(jq --arg a "$action" --arg f "$file" --rawfile c "$dir/$file" \
+      '. + [{action: $a, file_path: $f, content: $c}]' <<<"$actions") || return
+  done
+
+  printf '%s\n' "$actions"
+}
+
+# push_dir <project-id> <branch> <message> <dir> <file>...: one commit that
+# creates or updates the files (paths relative to <dir>) through the API.
+# A missing branch starts from $START (an empty repository needs none).
+push_dir() {
+  local project=$1 branch=$2 message=$3 dir=$4 ref start='' actions
+  shift 4
+
+  ref=$branch
+  if ! api GET "/projects/$project/repository/branches/$(uri "$branch")" >/dev/null 2>&1; then
+    start=${START:-}
+    ref=${start:-$branch}
+  fi
+
+  actions=$(commit_actions "$project" "$ref" "$dir" "$@") || return
+
+  jq -n --arg b "$branch" --arg s "$start" --arg m "$message" --argjson a "$actions" \
+    '{branch: $b, commit_message: $m, actions: $a} + (if $s != "" then {start_branch: $s} else {} end)' |
+    api POST "/projects/$project/repository/commits" -H 'Content-Type: application/json' -d @- >/dev/null
+}
+
+# Pipelines and jobs.
+
+# These use $p (the project path, URL-encoded) and $timeout_s (default 300).
+# job_status <pipeline> <name>: the status of a job, empty when it is missing.
+# shellcheck disable=SC2154
+job_status() { api GET "/projects/$p/pipelines/$1/jobs" | jq -r --arg n "$2" '.[] | select(.name == $n) | .status'; }
+# shellcheck disable=SC2154
+job_id() { api GET "/projects/$p/pipelines/$1/jobs" | jq -r --arg n "$2" '.[] | select(.name == $n) | .id'; }
+
+# shellcheck disable=SC2154
+fail_job() {
+  log "job $2 of pipeline $1 failed; log tail:"
+  api GET "/projects/$p/jobs/$(job_id "$1" "$2")/trace" | tail -n 30 >&2 || true
+  exit 1
+}
+
+# wait_job <pipeline> <name> <status>
+# shellcheck disable=SC2154
+wait_job() {
+  local start=$SECONDS deadline=$((SECONDS + ${timeout_s:-300})) got next=$((SECONDS + 30))
+
+  while ((SECONDS < deadline)); do
+    got=$(job_status "$1" "$2")
+    [[ $got == "$3" ]] && return 0
+    [[ $got == failed || $got == canceled ]] && fail_job "$1" "$2"
+    if ((SECONDS >= next)); then
+      log "job $2 is '$got' after $((SECONDS - start)) s"
+      next=$((SECONDS + 30))
+    fi
+    sleep 3
+  done
+
+  log "timeout: job $2 of pipeline $1 is '$got', wanted $3"
+  fail_job "$1" "$2"
+}
+
+# wait_pipeline <sha>: print the id of the pipeline of a commit.
+# shellcheck disable=SC2154
+wait_pipeline() {
+  local deadline=$((SECONDS + 30)) id
+
+  while ((SECONDS < deadline)); do
+    id=$(api GET "/projects/$p/pipelines?sha=$1" | jq -r '.[0].id // empty')
+    if [[ -n $id ]]; then
+      echo "$id"
+      return 0
+    fi
+    sleep 2
+  done
+
+  die "no pipeline for commit $1"
+}
+
 # Demo folder.
 
 # demo_home_ok: 0 when PG_DEMO_HOME is an absolute folder that may be deleted:
@@ -142,4 +234,30 @@ demo_home_init() {
     touch "$PG_DEMO_HOME/.llm-praxis-demo"
   fi
   demo_home_check
+}
+
+# Spellbook.
+
+# deploy_head: deploy the head of main of demo/spellbook to test, then to prod
+# as engineer, unless its deploy-prod job ran already. The manual deploy-prod
+# needs a user who may merge to the protected main.
+deploy_head() {
+  local p=demo%2Fspellbook sha pipeline st
+
+  sha=$(api GET "/projects/$p/repository/commits/main" | jq -r .id)
+  pipeline=$(wait_pipeline "$sha")
+  if [[ $(job_status "$pipeline" deploy-prod) == success ]]; then
+    log "prod runs ${sha:0:8} already"
+    return 0
+  fi
+
+  log "commit ${sha:0:8}, pipeline $pipeline"
+  wait_job "$pipeline" deploy-test success
+  log "test runs ${sha:0:8}"
+  # After deploy-test, deploy-prod waits as manual, unless an earlier run started it.
+  until st=$(job_status "$pipeline" deploy-prod) && [[ $st != created ]]; do sleep 2; done
+  [[ $st != manual ]] ||
+    API_SUDO=engineer api POST "/projects/$p/jobs/$(job_id "$pipeline" deploy-prod)/play" >/dev/null
+  wait_job "$pipeline" deploy-prod success
+  log "prod runs ${sha:0:8}"
 }

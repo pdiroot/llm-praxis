@@ -1,0 +1,14 @@
+[Unit]
+Description=Spellbook, the spells of a small spellbook
+After=network.target
+
+[Service]
+User=app
+Group=app
+UMask=0027
+ExecStart=/usr/local/bin/spellbook
+Restart=on-failure
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

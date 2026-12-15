@@ -1,5 +1,5 @@
 [Unit]
-Description=Install the persona keys and the playground CA
+Description=Install the SSH keys and the playground CA
 Before=ssh.service
 
 [Service]
