@@ -1,0 +1,44 @@
+---
+version: "3"
+
+silent: true
+
+tasks:
+  # ---- Playground: GitLab, the runner and the VMs -----------------------
+
+  playground:start:
+    desc: Provision a new playground, or resume a stopped one
+    cmds:
+      - scripts/start.sh
+
+  playground:stop:
+    desc: Stop the containers and keep the data
+    cmds:
+      - docker compose -p llm-praxis-part-4 stop
+
+  playground:status:
+    desc: Show the containers and the answer of GitLab
+    cmds:
+      - docker compose -p llm-praxis-part-4 ps
+      - >-
+        bash -c 'source scripts/lib.sh;
+        wait_http https://gitlab.playground.localhost/users/sign_in 200 5 && echo "gitlab: up" || echo "gitlab: down"'
+
+  playground:terminate:
+    desc: Delete at once the containers, the volumes, runtime/ and the demo folder (never the root CA)
+    cmds:
+      - scripts/terminate.sh
+
+  # ---- Dev: checks for this folder --------------------------------------
+
+  dev:check:
+    desc: Lint the shell scripts and the YAML files
+    cmds:
+      - shellcheck -x scripts/*.sh vm/*.sh
+      - shfmt -i 2 -d scripts vm
+      - yamllint .
+
+  dev:test:
+    desc: Run the bats tests that need no running playground
+    cmds:
+      - bats tests
