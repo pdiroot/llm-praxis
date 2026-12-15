@@ -3,6 +3,7 @@
 #
 # GitLab gets the users `engineer` and `agent`, each with its SSH key and an API
 # token, and the group `demo`: `engineer` is a Maintainer, `agent` a Developer.
+# The SSH key also signs the commits of its persona, so GitLab shows them as verified.
 set -euo pipefail
 # shellcheck source=lib.sh
 # shellcheck source-path=SCRIPTDIR
@@ -38,7 +39,7 @@ persona_user() {
 
   keys=$(api GET "/users/${id}/keys" | jq length)
   if [[ ${keys} -eq 0 ]]; then
-    api POST "/users/${id}/keys" -d title=mac \
+    api POST "/users/${id}/keys" -d title=mac -d usage_type=auth_and_signing \
       --data-urlencode "key@${PG_DEMO_HOME}/$1/id_ed25519.pub" >/dev/null
   fi
 }

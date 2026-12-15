@@ -239,15 +239,24 @@ demo_home_init() {
 # Spellbook.
 
 # deploy_head: deploy the head of main of demo/spellbook to test, then to prod
-# as engineer, unless its deploy-prod job ran already. The manual deploy-prod
-# needs a user who may merge to the protected main.
+# as engineer, unless its deploy-prod job ran already. With REDEPLOY=1, run both
+# deploys again, so a change by hand on a server goes away. The manual
+# deploy-prod needs a user who may merge to the protected main.
 deploy_head() {
-  local p=demo%2Fspellbook sha pipeline st
+  local p=demo%2Fspellbook sha pipeline st name
 
   sha=$(api GET "/projects/$p/repository/commits/main" | jq -r .id)
   pipeline=$(wait_pipeline "$sha")
   if [[ $(job_status "$pipeline" deploy-prod) == success ]]; then
-    log "prod runs ${sha:0:8} already"
+    if [[ ${REDEPLOY:-} != 1 ]]; then
+      log "prod runs ${sha:0:8} already"
+      return 0
+    fi
+    for name in deploy-test deploy-prod; do
+      API_SUDO=engineer api POST "/projects/$p/jobs/$(job_id "$pipeline" "$name")/retry" >/dev/null
+      wait_job "$pipeline" "$name" success
+    done
+    log "test and prod run ${sha:0:8} again"
     return 0
   fi
 
@@ -260,4 +269,17 @@ deploy_head() {
     API_SUDO=engineer api POST "/projects/$p/jobs/$(job_id "$pipeline" deploy-prod)/play" >/dev/null
   wait_job "$pipeline" deploy-prod success
   log "prod runs ${sha:0:8}"
+}
+
+# merge_as_engineer <iid>: approve and merge a merge request of demo/spellbook as
+# engineer. Retry while GitLab still checks the merge request.
+merge_as_engineer() {
+  local p=demo%2Fspellbook i
+
+  API_SUDO=engineer api POST "/projects/$p/merge_requests/$1/approve" >/dev/null 2>&1 || true
+  for ((i = 0; i < 30; i++)); do
+    API_SUDO=engineer api PUT "/projects/$p/merge_requests/$1/merge" >/dev/null 2>&1 && return 0
+    sleep 2
+  done
+  die "merge request !$1 did not merge"
 }

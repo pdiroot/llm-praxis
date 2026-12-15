@@ -12,8 +12,17 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 personas=(engineer agent)
 
 # ssh_config <persona> <dir>: one host entry for each VM and for GitLab.
+# The two Match blocks come first, because the first value of an option wins.
 ssh_config() {
   cat <<CONF
+# Behind the built-in sandbox of Claude Code, reach each host through its proxy.
+Match exec "test -n \"\$SRT_SSH_PROXY_COMMAND\""
+  ProxyCommand /bin/sh -c 'eval "\$SRT_SSH_PROXY_COMMAND"' sh %h %p
+
+# In a microVM of Docker Sandboxes, the ports of the machine are on host.docker.internal.
+Match exec "getent hosts host.docker.internal >/dev/null 2>&1"
+  HostName host.docker.internal
+
 Host test test.playground.localhost
   HostName test.playground.localhost
   Port 2201
@@ -40,7 +49,8 @@ Host gitlab.playground.localhost
 CONF
 }
 
-# git_config <persona> <dir>: the identity of the persona, and its SSH config for git.
+# git_config <persona> <dir>: the identity of the persona, its SSH config for git,
+# and its key, which signs each commit.
 git_config() {
   local name
   name="$(tr '[:lower:]' '[:upper:]' <<<"${1:0:1}")${1:1}"
@@ -49,8 +59,13 @@ git_config() {
 [user]
   name = ${name}
   email = $1@playground.internal
+  signingkey = $2/id_ed25519.pub
 [core]
   sshCommand = ssh -F $2/ssh_config
+[gpg]
+  format = ssh
+[commit]
+  gpgsign = true
 CONF
 }
 
@@ -77,6 +92,10 @@ keys() {
     cp "${dir}/id_ed25519.pub" "${PG_RUNTIME}/ssh/pub/${persona}.pub"
     ssh_config "${persona}" "${dir}" >"${dir}/ssh_config"
     git_config "${persona}" "${dir}" >"${dir}/gitconfig"
+
+    # The trusted roots of macOS and the root CA of the playgrounds, for curl and glab.
+    cat /etc/ssl/cert.pem "${PG_CA_DIR}/ca.crt" >"${dir}/ca-bundle.pem"
+    cp "${PG_CA_DIR}/ca.crt" "${dir}/ca.crt"
   done
 }
 
@@ -98,6 +117,9 @@ pin() {
 [test.playground.localhost]:2201 ${test}
 [prod.playground.localhost]:2202 ${prod}
 [gitlab.playground.localhost]:2222 ${gitlab}
+[host.docker.internal]:2201 ${test}
+[host.docker.internal]:2202 ${prod}
+[host.docker.internal]:2222 ${gitlab}
 KH
   done
 

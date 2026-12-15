@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# tool: the `curl`, `git`, `glab` and `ssh` of the agent. It runs the real
+# tool with the agent's SSH config and the network settings of a sandbox.
+#
+# A sandbox lists localhost in NO_PROXY, so a tool skips the proxy for the
+# *.localhost names and cannot reach GitLab. The built-in sandbox of Claude
+# Code also replaces GIT_SSH_COMMAND, which skips the SSH config of the agent.
+set -euo pipefail
+
+bin=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+home=$(dirname "${bin}")
+name=$(basename "$0")
+args=("$@")
+
+# real <name>: print the first <name> on PATH that is not in this folder.
+real() {
+  local dir
+
+  IFS=: read -ra dirs <<<"${PATH}"
+  for dir in "${dirs[@]}"; do
+    if [[ ${dir} != "${bin}" && -x ${dir}/$1 ]]; then
+      printf '%s\n' "${dir}/$1"
+      return 0
+    fi
+  done
+  echo "${name}: no $1 on PATH" >&2
+  exit 127
+}
+
+if [[ -n ${HTTPS_PROXY:-} ]]; then
+  export NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
+fi
+export GIT_SSH_COMMAND="${bin}/ssh"
+
+# Add the SSH config of the agent, unless the call starts with a config of its own.
+if [[ ${name} == ssh && ${1:-} != -F* ]]; then
+  args=(-F "${home}/ssh_config" "${args[@]}")
+fi
+
+exec "$(real "${name}")" "${args[@]}"

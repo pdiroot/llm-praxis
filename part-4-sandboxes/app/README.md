@@ -1,6 +1,7 @@
 # Spellbook
 
-A web page and a JSON API with 30 spells, from cantrips to 9th level.
+A web page and a JSON API with the spells of a small spellbook, from cantrips
+to 9th level.
 
 | Path | Answer |
 |---|---|
