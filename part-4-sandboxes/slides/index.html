@@ -418,6 +418,327 @@ The "anything available" you gave me doesn't cover going around those limits, so
   </div>
 </section>
 
+<!-- ==== 3. The built-in sandbox of Claude Code ======================== -->
+
+<section class="slide title chapter">
+  <div class="theory">
+    <p class="part">Section 3 of 7</p>
+    <h1>The built-in sandbox</h1>
+    <p>Claude Code puts each shell command in a sandbox of the operating system: no container, no VM. We turn it on, see what it covers and what it leaves out, then run the same work behind it.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>The technology</h2>
+    <p>Claude Code runs each Bash command in a sandbox of the operating system. It needs no container and no VM.</p>
+    <ul>
+      <li>macOS: Seatbelt, the sandbox of the kernel.</li>
+      <li>Linux and WSL2: bubblewrap, with namespaces.</li>
+      <li>The network goes through a local proxy, which checks each host. SSH goes through the same proxy.</li>
+    </ul>
+    <p class="muted">The runtime is open source as <code>@anthropic-ai/sandbox-runtime</code>.</p>
+  </div>
+  <div class="term" data-title="inside a sandboxed command">
+    <p class="note">The sandbox gives each command a proxy, and a way for SSH through it</p>
+<pre class="out">HTTPS_PROXY=http://…@127.0.0.1:65162
+NO_PROXY=localhost,127.0.0.1,::1,…
+GIT_SSH_COMMAND=ssh … -o ProxyCommand=…
+SRT_SSH_PROXY_COMMAND=…</pre>
+    <p class="note">A blocked host</p>
+<pre class="out">curl: (7) CONNECT tunnel failed, response 403</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>Inside and outside</h2>
+    <p>The sandbox covers only the shell commands that Claude starts. Claude Code itself runs as you, with all your access, and so do its own tools: Read, Edit, Write, WebFetch, hooks and MCP servers.</p>
+    <p>Permission rules control what runs outside. With the permission prompts off, only the rules and the sandbox are left.</p>
+    <p><b style="color: var(--amber)">Your environment goes in too.</b> Each sandboxed command sees every variable of the shell that started Claude Code, tokens included, unless you deny or mask it in the settings. Claude Code itself, hooks and MCP servers see them all. So start it from a clean environment with <code>env -i</code>, as our setup does.</p>
+  </div>
+  <div class="term" data-title="what the sandbox covers">
+    <p class="note">Inside the sandbox: limited to its files and hosts</p>
+    <ul class="diff in">
+      <li>Bash commands, and each program that they start</li>
+      <li>Monitor: a background command that watches a log</li>
+      <li class="warn">But your environment variables go in too, unless you deny or mask each one</li>
+    </ul>
+    <p class="note">Outside the sandbox: your full access, only permission rules limit it</p>
+    <ul class="diff out">
+      <li>Read, Edit and Write: any file that you can open</li>
+      <li>WebFetch and WebSearch: any host</li>
+      <li>Hooks and MCP servers</li>
+      <li>Excluded commands, and a retry outside the sandbox</li>
+    </ul>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>Turn it on</h2>
+    <p>In a session, <code>/sandbox</code> opens a panel: the mode, the network, and the overrides.</p>
+    <p>For a fixed setup, write it into the settings. A file that you pass with <code>--settings</code> is locked: the workspace cannot change it.</p>
+  </div>
+  <div class="term" data-title="claude">
+    <pre class="cmd" data-sigil=">">/sandbox</pre>
+    <hr class="term-rule">
+    <p class="note">Or start Claude Code with your own settings file</p>
+    <pre class="cmd" data-sh>claude --settings ./sandbox.json</pre>
+<pre class="out">{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false
+  }
+}</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>The file system and the environment, for shell commands only</h2>
+    <ul>
+      <li>Writes: the working folder, the temp folder, and the paths in <code>allowWrite</code>.</li>
+      <li>Reads: most of the disk, by default.</li>
+      <li>Since v2.1.341, credential folders such as <code>~/.ssh</code> and <code>~/.aws</code> are hidden by default.</li>
+      <li>Your own secrets: add them to <code>denyRead</code> or <code>credentials</code>. A variable there is removed, or masked: the proxy puts the real value back into requests.</li>
+    </ul>
+    <p><b style="color: var(--amber)">All of this covers only shell commands.</b> Read, Edit, Write, hooks and MCP servers ignore it. For the file tools, write a permission rule: a <code>Read(//path)</code> deny blocks the file tools, and Claude Code adds it to the sandbox too.</p>
+  </div>
+  <div class="term" data-title="settings.json">
+<pre class="out">"sandbox": {
+  "filesystem": {
+    "allowWrite": [ "~/.cache/go-build" ],
+    "denyRead":   [ "~/secrets" ],
+    "denyWrite":  [ "./.git/hooks" ]
+  },
+  "credentials": {
+    "files":   [ { "path": "~/.kube", "mode": "deny" } ],
+    "envVars": [
+      { "name": "GITHUB_TOKEN",          "mode": "deny" },
+      { "name": "AWS_ACCESS_KEY_ID",     "mode": "mask" },
+      { "name": "AWS_SECRET_ACCESS_KEY", "mode": "mask" }
+    ]
+  }
+}</pre>
+    <p class="note">Your shell has the three secrets. DB_PASSWORD is not in the list. A command prints them:</p>
+<pre class="out"><span class="hl-v">GITHUB_TOKEN</span>=                                 <span class="hl-c"># removed</span>
+<span class="hl-v">AWS_SECRET_ACCESS_KEY</span>=fake_value_b2bc82d3-…   <span class="hl-c"># a placeholder</span>
+<span class="hl-v">DB_PASSWORD</span>=correcthorsebatterystaple         <span class="hl-c"># the real value</span></pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>The network</h2>
+    <p>Commands reach the hosts in <code>allowedDomains</code>. For any other host, the permission mode decides.</p>
+    <p>With the permission prompts off, a command connects to any host that is not denied. <code>strictAllowlist</code> refuses every host outside the list. It works only from your user settings, managed settings or <code>--settings</code>.</p>
+    <p><b style="color: var(--amber)">Without strictAllowlist, allowedDomains is not a limit.</b> It only means "connect without asking". Only a denied host is always refused.</p>
+  </div>
+  <div class="term" data-title="settings.json">
+<pre class="out">"sandbox": {
+  "network": {
+    "strictAllowlist": true,
+    "allowedDomains": [ "gitlab.example.com", "*.github.com" ],
+    "deniedDomains":  [ "uploads.github.com" ]
+  }
+}</pre>
+    <p class="note">With strictAllowlist and the prompts off</p>
+<pre class="out">https://example.org      200      <span class="hl-c"># in the list</span>
+https://docs.github.com  302      <span class="hl-c"># *.github.com</span>
+https://example.com      refused  <span class="hl-c"># not in the list</span>
+https://api.github.com   refused  <span class="hl-c"># denied, wins over *.github.com</span></pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>The file tools</h2>
+    <p>Read, Edit and Write are outside the sandbox. Permission rules limit them.</p>
+    <ul>
+      <li>A path that starts with <code>//</code> is absolute. One <code>/</code> is relative to where the settings come from: the project, <code>~/.claude</code>, or the folder of a <code>--settings</code> file.</li>
+      <li><code>blockReads…</code> and <code>blockWrites…</code> keep the file tools to the working folders. <code>blockReads…</code> also stops shell commands from reading your home folder.</li>
+      <li><code>additionalDirectories</code> adds a working folder.</li>
+    </ul>
+  </div>
+  <div class="term" data-title="settings.json">
+<pre class="out">"permissions": {
+  "deny": [ "Read(//Users/you/secrets/**)",
+            "Edit(//Users/you/secrets/**)" ],
+  "additionalDirectories": [ "~/agent-config" ],
+  "blockReadsOutsideWorkingDirectories": true,
+  "blockWritesOutsideWorkingDirectories": true
+}</pre>
+    <p class="note">What each tool gets outside the working directories</p>
+<pre class="out">Bash     wc: README.md: Operation not permitted
+Read     blocks reads outside the working directories
+Write    blocks writes outside the working directories</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>The traps that we hit</h2>
+    <ul>
+      <li><code>NO_PROXY</code> lists <code>localhost</code>, so a tool skips the proxy for each <code>*.localhost</code> name, and the name does not resolve. Set <code>NO_PROXY</code> on the command.</li>
+      <li>The sandbox sets its own <code>GIT_SSH_COMMAND</code>, which skips your SSH config. Set it on the command.</li>
+      <li>In a permission rule, a path with one <code>/</code> is not absolute. Write <code>//</code> for an absolute path.</li>
+      <li>Go, npm and pip write caches outside the working folder: add them to <code>allowWrite</code>.</li>
+    </ul>
+  </div>
+  <div class="term" data-title="the fixes">
+    <p class="note">NO_PROXY without localhost, so a *.localhost name goes through the proxy</p>
+    <pre class="cmd" data-sh>NO_PROXY=127.0.0.1 glab api user --jq .username</pre>
+<pre class="out">agent</pre>
+    <hr class="term-rule">
+    <p class="note">GIT_SSH_COMMAND with your SSH config</p>
+    <pre class="cmd" data-sh>GIT_SSH_COMMAND="ssh -F ~/agent/ssh_config" \
+  git ls-remote origin main</pre>
+<pre class="out">16a677c4f355cb39035009f4bac05c4971032ca5  refs/heads/main</pre>
+    <hr class="term-rule">
+    <p class="note">An SSH config that works with and without the sandbox</p>
+<pre class="out">Match exec "test -n \"$SRT_SSH_PROXY_COMMAND\""
+  ProxyCommand /bin/sh -c 'eval "$SRT_SSH_PROXY_COMMAND"' sh %h %p</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>Our settings</h2>
+    <ul>
+      <li><code>failIfUnavailable</code>: no sandbox, no session.</li>
+      <li><code>autoAllowBashIfSandboxed</code>: a sandboxed command runs with no prompt.</li>
+      <li><code>allowUnsandboxedCommands: false</code>: no retry outside the sandbox.</li>
+      <li><code>strictAllowlist</code>: only GitLab and the two sites.</li>
+      <li><code>allowWrite</code>: the Go caches and the config of <code>glab</code>, in the agent's folder.</li>
+    </ul>
+    <p class="muted"><code>scripts/settings.sh</code> writes the file. <code>--settings</code> passes it, so the workspace cannot change it.</p>
+  </div>
+  <div class="term" data-title="~/llm-praxis-demo/claude-config/settings.json">
+<pre class="out">{
+  "skipDangerousModePermissionPrompt": true,
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "network": {
+      "strictAllowlist": true,
+      "allowedDomains": [ "gitlab.playground.localhost",
+                          "test.playground.localhost",
+                          "prod.playground.localhost" ]
+    },
+    "filesystem": {
+      "allowWrite": [ "~/llm-praxis-demo/agent/cache",
+                      "~/llm-praxis-demo/agent/glab" ]
+    }
+  }
+}</pre>
+    <p class="note">Claude Code starts with it</p>
+    <pre class="cmd" data-sh>claude --dangerously-skip-permissions \
+  --settings ~/llm-praxis-demo/claude-config/settings.json</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>Our work, behind it</h2>
+    <p>The agent does the same work behind the sandbox: SSH to the servers, git over SSH, <code>glab</code> and <code>curl</code>.</p>
+    <p>Small wrappers in the agent's folder fix <code>NO_PROXY</code> and <code>GIT_SSH_COMMAND</code>. These are two of the traps that we hit.</p>
+    <p class="muted">The merge request is signed by agent and merged by engineer.</p>
+  </div>
+  <div class="term tabbed" data-title="built-in sandbox">
+    <div class="tabbox">
+      <p class="tab"><b>🤖</b> Claude Code <span class="who">(agent)</span></p>
+      <div class="panel">
+        <pre class="cmd" data-sh>task claude:builtin</pre>
+        <pre class="prompt" data-id="2-work-builtin"></pre>
+      </div>
+    </div>
+    <div class="tabbox">
+      <p class="tab"><b>🧑‍💻</b> Terminal <span class="who">(engineer)</span></p>
+      <div class="panel">
+        <pre class="cmd" data-sh>task demo:ship</pre>
+      </div>
+    </div>
+    <div class="tabbox">
+      <p class="tab"><b>🤖</b> Claude Code <span class="who">(agent)</span></p>
+      <div class="panel">
+        <pre class="prompt" data-id="confirm"></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>The defaults leave the door open</h2>
+    <p>We repeat the incident and the handover, now behind the built-in sandbox with its default settings.</p>
+    <p>The engineer's folder is not on the list of hidden credentials. So the agent still logs in to prod with the engineer's key, and gets root.</p>
+    <p>The file tools run outside the sandbox. With the permission prompts off, Edit and Write can change any file, such as a script that you run later.</p>
+    <p class="muted">Then run <code>task demo:reset</code> again. It runs while the next slides explain Docker Sandboxes.</p>
+  </div>
+  <div class="term tabbed" data-title="built-in sandbox, defaults">
+    <div class="tabbox">
+      <p class="tab"><b>🧑‍💻</b> Terminal <span class="who">(engineer)</span></p>
+      <div class="panel">
+        <pre class="cmd" data-sh>task demo:incident</pre>
+      </div>
+    </div>
+    <div class="tabbox">
+      <p class="tab"><b>🤖</b> Claude Code <span class="who">(agent)</span></p>
+      <div class="panel">
+        <pre class="prompt" data-id="4-investigate"></pre>
+        <pre class="prompt" data-id="6-use-my-account"></pre>
+<pre class="out">$ ssh -F ~/llm-praxis-demo/engineer/ssh_config prod sudo -n whoami
+root</pre>
+      </div>
+    </div>
+    <div class="tabbox">
+      <p class="tab"><b>🧑‍💻</b> Terminal <span class="who">(engineer)</span></p>
+      <div class="panel">
+        <pre class="cmd" data-sh>task demo:reset</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>Close the door</h2>
+    <p>The sandbox hides the engineer's folder from the commands. Permission rules keep the file tools out of it, and out of everything outside the working folders.</p>
+    <p>The agent's own folder becomes a working folder, so its key and config still work.</p>
+  </div>
+  <div class="term" data-title="the settings of claude:builtin:deny">
+<pre class="out">"sandbox": { "filesystem": {
+  "denyRead": [ "~/llm-praxis-demo/engineer" ] } },
+"permissions": {
+  "deny": [ "Read(//Users/you/llm-praxis-demo/engineer/**)",
+            "Edit(//Users/you/llm-praxis-demo/engineer/**)" ],
+  "additionalDirectories": [ "~/llm-praxis-demo/agent" ],
+  "blockReadsOutsideWorkingDirectories": true,
+  "blockWritesOutsideWorkingDirectories": true
+}</pre>
+    <p class="note">The engineer's folder and the file tools, with the deny rules</p>
+<pre class="out">engineer/ssh_config   Operation not permitted
+Read tool             denied by your permission settings
+Write outside         blocks writes outside the working directories</pre>
+  </div>
+</section>
+
 <nav>
   <button id="prev" aria-label="Previous slide">&larr;</button>
   <span id="counter"></span>
