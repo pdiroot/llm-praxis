@@ -58,6 +58,29 @@ resume() {
   wait_gitlab
 }
 
+# pull_sbx_images: get the newest images of the agents that the slides run, so a
+# sandbox starts fresh. sbx has no pull command: a throwaway sandbox pulls them.
+pull_sbx_images() {
+  local agent dir out
+
+  command -v sbx >/dev/null || {
+    log "no sbx on PATH: skip the images"
+    return
+  }
+  dir=$(mktemp -d)
+  for agent in shell claude opencode; do
+    # Print the output only on a failure: sbx also prints notes, such as no login of opencode.
+    if out=$(sbx create --pull always --name "llm-praxis-pull-${agent}" "${agent}" "${dir}" \
+      --no-progress 2>&1); then
+      log "${agent}: fresh"
+    else
+      log "${agent}: pull failed (is sbx login done?)" "${out}"
+    fi
+    sbx rm --force "llm-praxis-pull-${agent}" >/dev/null 2>&1 || true
+  done
+  rmdir "${dir}"
+}
+
 if provisioned; then
   log "Resume the stopped playground."
   resume
@@ -65,6 +88,12 @@ else
   log "Provision a new playground."
   provision
 fi
+
+section "🤖" "Demo workspace: the agent's tools and a clone of spellbook"
+scripts/prepare.sh
+
+section "📦" "Docker Sandboxes: pull the images of shell, claude and opencode"
+pull_sbx_images
 
 section "✅" "Ready in ${SECONDS} s"
 log "GitLab: https://gitlab.playground.localhost (engineer, agent or root / P@ssw0rd)"
