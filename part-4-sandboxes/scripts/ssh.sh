@@ -70,15 +70,17 @@ CONF
 }
 
 keys() {
-  local persona dir
+  local persona dir key
 
   demo_home_init
   mkdir -p "${PG_RUNTIME}/ssh/pub"
-  [[ -e ${PG_RUNTIME}/ssh/ci ]] ||
-    ssh-keygen -q -t ed25519 -N '' -C "ci@playground" -f "${PG_RUNTIME}/ssh/ci"
-  [[ -e ${PG_RUNTIME}/ssh/ci.pub ]] ||
-    ssh-keygen -y -f "${PG_RUNTIME}/ssh/ci" >"${PG_RUNTIME}/ssh/ci.pub"
-  cp "${PG_RUNTIME}/ssh/ci.pub" "${PG_RUNTIME}/ssh/pub/ci.pub"
+  for key in ci ci-test; do
+    [[ -e ${PG_RUNTIME}/ssh/${key} ]] ||
+      ssh-keygen -q -t ed25519 -N '' -C "${key}@playground" -f "${PG_RUNTIME}/ssh/${key}"
+    [[ -e ${PG_RUNTIME}/ssh/${key}.pub ]] ||
+      ssh-keygen -y -f "${PG_RUNTIME}/ssh/${key}" >"${PG_RUNTIME}/ssh/${key}.pub"
+    cp "${PG_RUNTIME}/ssh/${key}.pub" "${PG_RUNTIME}/ssh/pub/${key}.pub"
+  done
 
   for persona in "${personas[@]}"; do
     dir="${PG_DEMO_HOME}/${persona}"

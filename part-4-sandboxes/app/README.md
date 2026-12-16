@@ -17,9 +17,9 @@ printf 'listen = :8080\ndata_dir = data\naccess_log = /dev/stdout\n' >/tmp/spell
 SPELLBOOK_CONFIG=/tmp/spellbook.conf go run .
 ```
 
-The pipeline tests and builds the app on each push. A deploy passes when
-`/healthz` shows the new commit. On `main`, it deploys to
-`test`, and a maintainer starts the deploy to `prod` by hand.
+The pipeline tests and builds the app. A deploy passes when `/healthz` shows
+the new commit. A merge request deploys to `test`, and a merge to `main`
+deploys to `test`, then to `prod`.
 
 On the servers, the app runs as the user `app`. It reads
 `/etc/app/app.conf`, writes `/var/log/app/access.log`, and logs its errors

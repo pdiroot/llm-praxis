@@ -21,11 +21,21 @@ project() {
     --data-urlencode "description=The spells of a small spellbook, as a web page and an API" >/dev/null
 }
 
-# file_var <key> <file>: a protected file variable, so only pipelines on main get it.
+# file_var <key> <file>: a file variable that every pipeline gets. Only for public data.
 file_var() {
   api GET "/projects/${p}/variables/$1" >/dev/null 2>&1 && return 0
-  api POST "/projects/${p}/variables" -d "key=$1" -d variable_type=file -d protected=true \
+  api POST "/projects/${p}/variables" -d "key=$1" -d variable_type=file -d protected=false \
     --data-urlencode "value@$2" >/dev/null
+}
+
+# secret_var <key> <file> <protected>: a masked and hidden variable. Nobody reads it back,
+# not even a maintainer. A masked value is one line with no spaces, so the key goes as base64.
+# A protected one goes only to pipelines on main.
+secret_var() {
+  api GET "/projects/${p}/variables/$1" >/dev/null 2>&1 && return 0
+  api POST "/projects/${p}/variables" -d "key=$1" -d "protected=$3" -d raw=true \
+    -d masked=true -d masked_and_hidden=true --data-urlencode "value=$(base64 <"$2" | tr -d '\n')" \
+    >/dev/null
 }
 
 # first_commit: push the app as engineer when main has no commit yet.
@@ -40,7 +50,8 @@ first_commit() {
 
 admin_token
 project
-file_var SSH_PRIVATE_KEY "${PG_RUNTIME}/ssh/ci"
+secret_var PROD_SSH_KEY_B64 "${PG_RUNTIME}/ssh/ci" true
+secret_var TEST_SSH_KEY_B64 "${PG_RUNTIME}/ssh/ci-test" false
 file_var SSH_KNOWN_HOSTS "${PG_RUNTIME}/ssh/known_hosts_ci"
 first_commit
 deploy_head

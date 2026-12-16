@@ -23,6 +23,8 @@ else
   sed -i '' 's|^data_dir = .*|data_dir = /srv/spellbook|' "${work}/deploy/app.conf"
   API_SUDO=engineer push_dir "${p}" main "chore: move the spell data to /srv" "${work}" deploy/app.conf
 fi
+sha=$(api GET "/projects/${p}/repository/commits/main" | jq -r .id)
+log "  https://gitlab.playground.localhost/demo/spellbook/-/commit/${sha}"
 
 deploy_head
 rm -rf "${work}"

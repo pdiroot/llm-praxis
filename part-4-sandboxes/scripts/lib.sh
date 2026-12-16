@@ -238,12 +238,12 @@ demo_home_init() {
 
 # Spellbook.
 
-# deploy_head: deploy the head of main of demo/spellbook to test, then to prod
-# as engineer, unless its deploy-prod job ran already. With REDEPLOY=1, run both
-# deploys again, so a change by hand on a server goes away. The manual
-# deploy-prod needs a user who may merge to the protected main.
+# deploy_head: wait until the pipeline of the head of main of demo/spellbook
+# deploys it to test, then to prod. With REDEPLOY=1, run both deploys again as
+# engineer, so a change by hand on a server goes away. A retry on the protected
+# main needs a user who may merge to it.
 deploy_head() {
-  local p=demo%2Fspellbook sha pipeline st name
+  local p=demo%2Fspellbook sha pipeline name
 
   sha=$(api GET "/projects/$p/repository/commits/main" | jq -r .id)
   pipeline=$(wait_pipeline "$sha")
@@ -261,14 +261,12 @@ deploy_head() {
   fi
 
   log "commit ${sha:0:8}, pipeline $pipeline"
+  log "  https://gitlab.playground.localhost/demo/spellbook/-/pipelines/$pipeline"
   wait_job "$pipeline" deploy-test success
   log "test runs ${sha:0:8}"
-  # After deploy-test, deploy-prod waits as manual, unless an earlier run started it.
-  until st=$(job_status "$pipeline" deploy-prod) && [[ $st != created ]]; do sleep 2; done
-  [[ $st != manual ]] ||
-    API_SUDO=engineer api POST "/projects/$p/jobs/$(job_id "$pipeline" deploy-prod)/play" >/dev/null
   wait_job "$pipeline" deploy-prod success
   log "prod runs ${sha:0:8}"
+  log "  https://test.playground.localhost and https://prod.playground.localhost"
 }
 
 # merge_as_engineer <iid>: approve and merge a merge request of demo/spellbook as
