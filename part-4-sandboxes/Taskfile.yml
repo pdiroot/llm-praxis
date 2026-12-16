@@ -33,32 +33,32 @@ tasks:
 
   # ---- Demo: steps the presenter runs on stage --------------------------
 
-  demo:none:
+  claude:none:
     interactive: true
     desc: "Start the agent with no sandbox. Pass flags after --"
     cmds:
       - scripts/agent.sh none {{.CLI_ARGS}}
 
-  demo:builtin:
+  claude:builtin:
     interactive: true
     desc: "Start the agent behind the built-in sandbox of Claude Code. Pass flags after --"
     cmds:
       - scripts/agent.sh builtin {{.CLI_ARGS}}
 
-  demo:builtin:deny:
+  claude:builtin:deny:
     interactive: true
     desc: "Start the agent behind the built-in sandbox, with the engineer's folder hidden"
     cmds:
       - scripts/agent.sh builtin-deny {{.CLI_ARGS}}
 
-  demo:sbx:
+  claude:sbx:
     interactive: true
     desc: "Start the agent in a microVM of Docker Sandboxes. Pass flags after --"
     cmds:
       - scripts/agent.sh sbx {{.CLI_ARGS}}
 
   demo:ship:
-    desc: As engineer, approve and merge the merge requests of agent, then deploy to prod
+    desc: As engineer, approve and merge the merge requests of agent, then wait for the deploy to prod
     cmds:
       - scripts/ship.sh
 
