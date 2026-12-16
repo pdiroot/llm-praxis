@@ -1122,6 +1122,108 @@ No such file or directory</pre>
   </div>
 </section>
 
+<!-- ==== 5. Advanced topics of Docker Sandboxes ===================== -->
+
+<section class="slide title chapter">
+  <div class="theory">
+    <p class="part">Section 5 of 7</p>
+    <h1>Advanced topics</h1>
+    <p>Ports, Docker inside the sandbox, templates, volumes, MCP servers, kits and environment files.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Advanced</p>
+    <h2>Ports and Docker inside</h2>
+    <p>A server in the sandbox is not reachable until you publish its port, on <code>127.0.0.1</code> of your machine.</p>
+    <p>The agent can build and run containers in its own Docker engine. They stay in the microVM.</p>
+  </div>
+  <div class="term" data-title="ports and Docker inside">
+    <p class="note">A new sandbox for the advanced topics</p>
+    <pre class="cmd" data-sh>sbx create --name shell-sandbox shell .</pre>
+    <hr class="term-rule">
+    <pre class="cmd" data-sh>sbx exec shell-sandbox sh -c 'python3 -m http.server 18080 &amp;'</pre>
+    <pre class="cmd" data-sh>sbx port publish shell-sandbox 18080:18080</pre>
+<pre class="out">Published 127.0.0.1:18080 -> 18080/tcp4</pre>
+    <pre class="cmd" data-sh>sbx port ls shell-sandbox</pre>
+    <pre class="cmd" data-sh>sbx port unpublish shell-sandbox 18080</pre>
+    <hr class="term-rule">
+    <pre class="cmd" data-sh>sbx exec shell-sandbox docker run --rm hello-world</pre>
+<pre class="out">Hello from Docker!</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Advanced</p>
+    <h2>Templates and volumes</h2>
+    <p>A template is a snapshot of a sandbox: install your tools once, save it, and start new sandboxes from it.</p>
+    <p>A named volume keeps data, such as a package cache, across cloud sandboxes. A local volume belongs to one sandbox: a kit declares it.</p>
+  </div>
+  <div class="term" data-title="templates and volumes">
+    <pre class="cmd" data-sh>sbx template save shell-sandbox my-tools:v1</pre>
+    <pre class="cmd" data-sh>sbx template ls</pre>
+    <pre class="cmd" data-sh>sbx run --pull never -t my-tools:v1 claude .</pre>
+    <hr class="term-rule">
+    <pre class="cmd" data-sh>sbx --cloud volume create go-cache</pre>
+    <pre class="cmd" data-sh>sbx --cloud volume ls</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Advanced</p>
+    <h2>MCP servers and kits</h2>
+    <p>Register an MCP server once, and load it into the sandboxes that need it.</p>
+    <p>A kit defines an agent: its image, tools and config. A mixin adds to it, from a folder, a ZIP file, a git repository or an OCI image.</p>
+  </div>
+  <div class="term" data-title="MCP and kits">
+    <pre class="cmd" data-sh>sbx mcp add notion --url https://mcp.notion.com/mcp</pre>
+    <pre class="cmd" data-sh>sbx mcp ls</pre>
+    <pre class="cmd" data-sh>sbx mcp load notion --sandbox shell-sandbox</pre>
+    <hr class="term-rule">
+    <pre class="cmd" data-sh>sbx create claude --kit ./my-mixin/</pre>
+    <pre class="cmd" data-sh>sbx create claude --kit org/my-mixin:latest</pre>
+    <hr class="term-rule">
+    <p class="note">Done with shell-sandbox</p>
+    <pre class="cmd" data-sh>sbx rm --force shell-sandbox</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Advanced</p>
+    <h2>Environment files</h2>
+    <p>An <code>sbxenv.yaml</code> describes one sandbox: the agent, its kits, the folders, the variables, the secrets and the ports. Share it with the project in place of a list of flags.</p>
+    <table>
+      <tr><th>Template</th><td>A snapshot of the files of a sandbox. No credentials, no rules.</td></tr>
+      <tr><th>Kit</th><td>A packaged agent or tool, with the network rules, credentials and setup it needs.</td></tr>
+      <tr><th>Environment file</th><td>Picks the kits, and sets up the sandbox of one project.</td></tr>
+    </table>
+    <p class="muted">Experimental. Keep the file outside the folders it mounts: its commands run on your machine.</p>
+  </div>
+  <div class="term" data-title="environment files">
+    <p class="note">~/llm-praxis-demo/sbxenv.yaml</p>
+<pre class="out">schemaVersion: "1"
+name: env-sandbox
+agent: shell
+workspace: ./workspace
+additionalWorkspaces:
+  - path: ./agent
+    readOnly: true
+env:
+  GITLAB_HOST: gitlab.playground.localhost</pre>
+    <hr class="term-rule">
+    <pre class="cmd" data-sh>cd ~/llm-praxis-demo</pre>
+    <pre class="cmd" data-sh>sbx env plan</pre>
+    <pre class="cmd" data-sh>sbx env create</pre>
+    <pre class="cmd" data-sh>sbx env exec -- sh -c 'echo "$GITLAB_HOST"'</pre>
+<pre class="out">gitlab.playground.localhost</pre>
+    <pre class="cmd" data-sh>sbx env rm</pre>
+  </div>
+</section>
+
 <nav>
   <button id="prev" aria-label="Previous slide">&larr;</button>
   <span id="counter"></span>
