@@ -1,0 +1,58 @@
+---
+stages: [build, deploy]
+
+# Pipelines for merge requests, and for main. A branch with no merge request only builds.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
+build:
+  stage: build
+  image: golang:1.27.3
+  script:
+    - go vet ./...
+    - go test ./...
+    - CGO_ENABLED=0 go build -ldflags "-X main.commit=${CI_COMMIT_SHORT_SHA}" -o spellbook .
+  artifacts:
+    paths: [spellbook]
+
+# Upload the release as `deploy`, then run the one command that `deploy` may run with sudo.
+# KEY names the variable with the deploy key of the server. Only main gets the key of prod.
+.deploy:
+  stage: deploy
+  image: alpine:3.22
+  before_script:
+    - apk add --no-cache curl openssh-client
+    - (umask 077 && printenv "${KEY}" | base64 -d >/tmp/key)
+    - ssh="ssh -i /tmp/key -o UserKnownHostsFile=${SSH_KNOWN_HOSTS} deploy@${SSH_HOST}"
+  script:
+    - ${ssh} 'rm -rf release && mkdir -p release/data'
+    - cp deploy/app.conf app.conf
+    - tar -cf - spellbook app.conf data/spells.json | ${ssh} 'tar -xf - -C release'
+    - ${ssh} 'sudo /usr/local/sbin/deploy-app'
+    - >-
+      for i in $(seq 1 10); do
+      curl -fsS --cacert "${CI_SERVER_TLS_CA_FILE}" "https://${HOST}/healthz" |
+      grep -qx "ok ${CI_COMMIT_SHORT_SHA}" && exit 0;
+      sleep 1; done; exit 1
+
+# One deploy at a time on each server, and no deploy of an older commit.
+deploy-test:
+  extends: .deploy
+  variables: { HOST: test.playground.internal, SSH_HOST: test-ssh, KEY: TEST_SSH_KEY_B64 }
+  resource_group: test
+  environment: { name: test, url: "https://test.playground.localhost" }
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+deploy-prod:
+  extends: .deploy
+  variables: { HOST: prod.playground.internal, SSH_HOST: prod-ssh, KEY: PROD_SSH_KEY_B64 }
+  resource_group: prod
+  environment: { name: prod, url: "https://prod.playground.localhost" }
+  needs: [build, deploy-test]
+  rules: [{ if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH }]

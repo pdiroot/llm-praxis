@@ -8,7 +8,7 @@ projects. Each part builds on the part before it.
 | 1 | `part-1-slides/` | Slides: AI from scratch, a Claude Code reference and Claude Code 201 |
 | 2 | `part-2-playground/` | A playground for one repository: Claude Code builds and ships a small app on a local GitLab, with pipelines and two servers |
 | 3 | `part-3-playground/` | Claude Code 201: loops, subagents, a skill, plugins and a workflow, on a dice roller in a local GitLab |
-| 4 | | A playground for a workspace with several repositories and a deployment to AWS |
+| 4 | `part-4-sandboxes/` | Least privilege and sandboxes: an engineer and an AI agent with their own rights, in a local GitLab with two servers |
 | 5 | | The same tasks in other AI harnesses, compared |
 
 New to AI? Open these in order:

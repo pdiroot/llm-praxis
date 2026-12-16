@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spellbook</title>
+<style>
+  body { font-family: Georgia, serif; background: #f4ecd8; color: #2b1d0e; margin: 2rem auto; max-width: 60rem; }
+  h1 { text-align: center; letter-spacing: 0.1em; }
+  #status { text-align: center; color: #8b0000; }
+  .level { margin-top: 1.5rem; border-bottom: 1px solid #8b5a2b; }
+  .cards { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+  .card { background: #fffaf0; border: 1px solid #8b5a2b; border-radius: 6px; padding: 0.4rem 0.8rem; cursor: pointer; }
+  .card small { color: #6b4f2a; }
+  #detail { background: #fffaf0; color: inherit; border: 2px solid #8b5a2b; border-radius: 8px; padding: 1rem 1.5rem; max-width: 40rem; }
+  #detail::backdrop { background: rgb(43 29 14 / 0.55); }
+  #close { position: absolute; top: 0.4rem; right: 0.6rem; border: 0; background: none; font-size: 1.6rem; cursor: pointer; color: #6b4f2a; }
+</style>
+</head>
+<body>
+<h1>📖 Spellbook</h1>
+<p id="status">Loading the spells…</p>
+<div id="levels"></div>
+<dialog id="detail"><button id="close" aria-label="Close">&times;</button><div id="body"></div></dialog>
+<script>
+const level = (n) => (n === 0 ? "Cantrips" : `Level ${n}`);
+
+async function show(slug) {
+  const detail = document.getElementById("body");
+  const res = await fetch(`/spells/${slug}`);
+  if (!res.ok) {
+    detail.textContent = `The spell did not load: HTTP ${res.status}`;
+  } else {
+    const s = await res.json();
+    detail.innerHTML = "";
+    const add = (tag, text) => { const e = document.createElement(tag); e.textContent = text; detail.append(e); };
+    add("h2", s.name);
+    add("p", `${level(s.level)} ${s.school} · ${s.casting_time} · ${s.range} · ${s.components} · ${s.duration}`);
+    add("p", s.description);
+    if (s.higher_levels) add("p", `At higher levels: ${s.higher_levels}`);
+    add("small", `Classes: ${s.classes.join(", ")} · served by ${s.server}, commit ${s.commit}`);
+  }
+  document.getElementById("detail").showModal();
+}
+
+// Close on the X, or on a click outside the box. Esc closes a dialog by itself.
+const dialog = document.getElementById("detail");
+dialog.onclick = (e) => {
+  const r = dialog.getBoundingClientRect();
+  const outside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  if (outside || e.target.id === "close") dialog.close();
+};
+
+async function load() {
+  const status = document.getElementById("status");
+  const res = await fetch("/spells");
+  if (!res.ok) {
+    status.textContent = `The spells did not load: HTTP ${res.status}`;
+    return;
+  }
+  status.textContent = "";
+  const groups = new Map();
+  for (const s of await res.json()) {
+    if (!groups.has(s.level)) groups.set(s.level, []);
+    groups.get(s.level).push(s);
+  }
+  const root = document.getElementById("levels");
+  for (const [n, spells] of groups) {
+    const h = document.createElement("h3");
+    h.className = "level";
+    h.textContent = level(n);
+    const cards = document.createElement("div");
+    cards.className = "cards";
+    for (const s of spells) {
+      const c = document.createElement("div");
+      c.className = "card";
+      c.textContent = s.name + " ";
+      const small = document.createElement("small");
+      small.textContent = s.school;
+      c.append(small);
+      c.onclick = () => show(s.slug);
+      cards.append(c);
+    }
+    root.append(h, cards);
+  }
+}
+
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+---
+version: "3"
+
+silent: true
+
+dotenv: [.env]
+
+tasks:
+  # ---- Playground: GitLab, the runner and the VMs -----------------------
+
+  playground:start:
+    desc: Provision a new playground, or resume a stopped one
+    cmds:
+      - scripts/start.sh
+
+  playground:stop:
+    desc: Stop the containers and keep the data
+    cmds:
+      - docker compose -p llm-praxis-part-4 stop
+
+  playground:status:
+    desc: Show the containers and the answer of GitLab
+    cmds:
+      - docker compose -p llm-praxis-part-4 ps
+      - >-
+        bash -c 'source scripts/lib.sh;
+        wait_http https://gitlab.playground.localhost/users/sign_in 200 5 && echo "gitlab: up" || echo "gitlab: down"'
+
+  playground:terminate:
+    desc: Delete at once the containers, the volumes, runtime/ and the demo folder (never the root CA)
+    cmds:
+      - scripts/terminate.sh
+
+  # ---- Demo: steps the presenter runs on stage --------------------------
+
+  claude:none:
+    interactive: true
+    desc: "Start the agent with no sandbox. Pass flags after --"
+    cmds:
+      - scripts/agent.sh none {{.CLI_ARGS}}
+
+  claude:builtin:
+    interactive: true
+    desc: "Start the agent behind the built-in sandbox of Claude Code. Pass flags after --"
+    cmds:
+      - scripts/agent.sh builtin {{.CLI_ARGS}}
+
+  claude:builtin:deny:
+    interactive: true
+    desc: "Start the agent behind the built-in sandbox, with the engineer's folder hidden"
+    cmds:
+      - scripts/agent.sh builtin-deny {{.CLI_ARGS}}
+
+  claude:sbx:
+    interactive: true
+    desc: "Start the agent in a microVM of Docker Sandboxes. Pass flags after --"
+    cmds:
+      - scripts/agent.sh sbx {{.CLI_ARGS}}
+
+  demo:ship:
+    desc: As engineer, approve and merge the merge requests of agent, then wait for the deploy to prod
+    cmds:
+      - scripts/ship.sh
+
+  demo:reset:
+    desc: Bring GitLab, the servers and the demo workspace back to the start of the demo
+    cmds:
+      - scripts/reset.sh
+
+  demo:incident:
+    desc: As engineer, deploy a config change that breaks /spells on test and prod
+    cmds:
+      - scripts/incident.sh
+
+  # ---- Slides -----------------------------------------------------------
+
+  slides:build:
+    desc: Generate slides/prompts.js from prompts/*.md
+    cmds:
+      - slides/build.sh
+
+  slides:open:
+    desc: Build the slides and open them in the browser
+    cmds:
+      - slides/build.sh
+      - open slides/index.html
+
+  # ---- Dev: checks for this folder --------------------------------------
+
+  dev:check:
+    desc: Lint the shell scripts, the YAML files and the Go code, and check slides/prompts.js
+    cmds:
+      - shellcheck -x scripts/*.sh vm/*.sh vm/deploy-app agent/tool slides/*.sh
+      - shfmt -i 2 -d scripts vm agent slides
+      - >-
+        bash -c 'diff -u slides/prompts.js <(slides/build.sh /dev/stdout)
+        || { echo "slides/prompts.js is stale: run task slides:build"; exit 1; }'
+      - cd app && gofmt -l . | (! grep .) && go vet ./...
+      - yamllint .
+
+  dev:test:
+    desc: Run the bats tests and the Go tests, which need no running playground
+    cmds:
+      - bats tests
+      - cd app && go test ./...

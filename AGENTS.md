@@ -59,3 +59,13 @@ Run these in `part-3-playground/`:
 - `task dev:check` runs `shellcheck`, `shfmt -i 2 -d` and `yamllint`.
 - `task dev:test` runs the `bats` tests that need no running playground.
 - `part-3-playground/README.md` lists the other tasks.
+
+## Part 4 commands
+
+Run these in `part-4-sandboxes/`:
+
+- `task dev:check` runs `shellcheck`, `shfmt -i 2 -d`, `yamllint`, `gofmt` and
+  `go vet`, and checks that `slides/prompts.js` is not stale.
+- `task dev:test` runs the `bats` tests and the Go tests of `app/`. They need
+  no running playground.
+- `part-4-sandboxes/README.md` lists the other tasks.

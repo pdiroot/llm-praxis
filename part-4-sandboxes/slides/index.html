@@ -1,0 +1,1432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Least privilege first, sandboxes next</title>
+<link rel="stylesheet" href="slides.css">
+</head>
+<body>
+
+<!-- ==== 1. Opening ==================================================== -->
+
+<section class="slide title">
+  <div class="theory">
+    <p class="part">LLM Praxis, part 4</p>
+    <h1>AI sandboxes</h1>
+    <p>Why an AI agent needs a sandbox, and how to run one.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>Why we need them</h2>
+    <p>To do real work, an agent gets a shell, the network and your credentials.</p>
+    <p>Then it reads text that it did not write: web pages, tickets, logs, files in a repository. Any of this text can steer it <b style="color: var(--amber)">the wrong way</b>.</p>
+    <p>A sandbox limits what the agent can reach when it makes a mistake, or when someone else steers it.</p>
+  </div>
+  <div class="term" data-title="what can go wrong">
+<pre class="out">prompt injection  a page or a ticket gives it orders
+leaked key        it reads ~/.ssh or a token file
+wrong folder      rm -rf on more than the project
+exfiltration      it sends data to a host you never chose
+escalation        it uses your sudo, not its own rights</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>The landscape</h2>
+    <ul>
+      <li><b>Claude Code sandbox</b>: built in, one setting away. It wraps each command the agent runs.</li>
+      <li><b>Docker containers</b>: the tool you already know. The agent gets its own file system, but shares the kernel.</li>
+      <li><b>Docker Sandboxes</b>: a microVM for each agent, made for agents, on your machine or in Docker Cloud.</li>
+      <li><b>microsandbox</b>: open-source microVMs from OCI images, with SDKs and an MCP server.</li>
+      <li><b>OpenShell</b>: NVIDIA's open-source runtime, with policies for files, network and processes.</li>
+    </ul>
+  </div>
+  <div class="term" data-title="the boundary of each one">
+    <table class="compare">
+      <tr><th></th><th>boundary</th><th>where</th></tr>
+      <tr><td>Claude Code</td><td class="o">OS sandbox</td><td>your machine</td></tr>
+      <tr><td>Docker containers</td><td class="o">namespaces</td><td>any Docker host</td></tr>
+      <tr><td>Docker Sandboxes</td><td class="o">microVM</td><td>your machine, Docker Cloud</td></tr>
+      <tr><td>microsandbox</td><td class="o">microVM</td><td>your machine</td></tr>
+      <tr><td>OpenShell</td><td class="o">container or microVM</td><td>Docker, Podman, Kubernetes</td></tr>
+    </table>
+    <hr class="term-rule">
+    <p class="note">From each project's own documentation</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>3 levels of isolation</h2>
+    <ul>
+      <li><b>OS sandbox</b>: the kernel limits one process: which files, which hosts. It is light and needs nothing to install. It shares your user, your home folder and your kernel.</li>
+      <li><b>Container</b>: namespaces give the agent its own files, processes and network. The kernel is still shared, so a bug in the kernel is a way out.</li>
+      <li><b>microVM</b>: a small virtual machine with its own kernel. The way out goes through the hypervisor. It costs more, but the agent can even run Docker inside.</li>
+    </ul>
+  </div>
+  <div class="term" data-title="what the agent shares with you">
+    <table class="compare">
+      <tr><th></th><th>OS sandbox</th><th>container</th><th>microVM</th></tr>
+      <tr><td>your user</td><td class="o">shared</td><td class="k">own</td><td class="k">own</td></tr>
+      <tr><td>your files</td><td class="o">rules</td><td class="k">mounts</td><td class="k">mounts</td></tr>
+      <tr><td>processes</td><td class="o">shared</td><td class="k">own</td><td class="k">own</td></tr>
+      <tr><td>network</td><td class="o">proxy</td><td class="k">own</td><td class="k">own</td></tr>
+      <tr><td>kernel</td><td class="o">shared</td><td class="o">shared</td><td class="k">own</td></tr>
+      <tr><td>Docker inside</td><td class="o">no</td><td class="o">host socket</td><td class="k">own engine</td></tr>
+    </table>
+    <hr class="term-rule">
+    <p class="note">Stronger to the right, and heavier</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>3 things to protect</h2>
+    <ul>
+      <li><b>Environment</b>: the tokens and keys in the variables of your shell.</li>
+      <li><b>File system</b>: your home folder, <code>~/.ssh</code>, the configs of your cloud tools, your other projects.</li>
+      <li><b>Network</b>: where the agent can send data, and which of your services it can reach.</li>
+    </ul>
+    <p class="muted">Also: local services. The ssh-agent, the Docker socket and ports on localhost. One mount of the Docker socket opens the whole machine.</p>
+  </div>
+  <div class="term" data-title="how each level protects them">
+    <table class="compare">
+      <tr><th></th><th>OS sandbox</th><th>container</th><th>microVM</th></tr>
+      <tr><td>environment</td><td class="o">inherited</td><td class="k">empty, -e</td><td class="k">empty, -e</td></tr>
+      <tr><td>file system</td><td class="o">deny rules</td><td class="k">mounts only</td><td class="k">mounts only</td></tr>
+      <tr><td>network</td><td class="k">allow list</td><td class="o">open</td><td class="k">allow list</td></tr>
+    </table>
+    <hr class="term-rule">
+    <p class="note">Inherited: start the agent with env -i</p>
+    <p class="note">Open: a plain container reaches the whole internet, until you close it</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>Today</h2>
+    <p>First who the agent is, and what it may do.</p>
+    <p>Then two sandboxes, from the lightest to the strongest, and the same work in each of them.</p>
+  </div>
+  <div class="term" data-title="the agenda">
+<pre class="out">1. Agent identity and least privilege
+2. Our setup
+3. The built-in sandbox of Claude Code
+4. Docker Sandboxes
+5. Advanced topics of Docker Sandboxes
+6. Docker Cloud
+7. Wrap-up</pre>
+    <hr class="term-rule">
+    <p class="note">Each slide has the commands to copy and try yourself</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>Agent identity</h2>
+    <p class="muted">My way of working. You do not have to follow it, but it is what I use for my own work.</p>
+    <ul>
+      <li>I have my identity, and the agent has its own: a GitHub account, a token, and an SSH key to access GitHub and to sign its commits.</li>
+      <li>The agent forks my repository, writes the code, signs its commits and opens a pull request.</li>
+      <li>I review it, merge it and sign the merge with my key. Only I can push to the protected branches.</li>
+    </ul>
+    <p>The agent writes the code. <b style="color: var(--amber)">A human reviews it, accepts it and drives the agent.</b></p>
+  </div>
+  <div class="term" data-title="git log --graph of main, newest first">
+<pre class="out">*   16:42  Engineer  Merge branch 'add-spells'
+|\
+| * 16:31  Agent     feat: add the spell Fireball
+| * 15:44  Agent     feat: add the spell Haste
+| * 14:07  Agent     feat: add the spell Cone of Cold
+| * 11:02  Agent     feat: add the spell Shield
+|/
+*   10:30  Engineer  feat: add the spellbook</pre>
+    <p class="note">Each commit is signed: the agent's key, or mine</p>
+    <hr class="term-rule">
+    <p class="note">What the terms say</p>
+<pre class="out wrap"><span class="e t">GitHub  one free personal account, and one free machine account for automated tasks only. Its human owner is responsible for it.</span><span class="e t">GitLab  a user may be a person or a machine, and each one takes a seat. Service accounts for bots, also on Free. No rule of one account for each person.</span></pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>Least privilege first, sandboxes next</h2>
+    <p>Most sandboxes are made to protect you from a mistake. They are not made to stop an attack that someone plans: a poisoned context, or a prompt injection that steers the agent's decisions.</p>
+    <p>A sandbox helps against that too, because it limits what the agent can reach. But <b style="color: var(--amber)">everything starts with least privilege</b>.</p>
+    <p>When the agent has its own identity, the next step is to narrow its rights to the work it does.</p>
+  </div>
+  <div class="term" data-title="the layers">
+    <table class="compare">
+      <tr><th>layer</th><th>answers</th></tr>
+      <tr><td>identity</td><td>who did it</td></tr>
+      <tr><td>permissions</td><td>what it may do, on each system it touches</td></tr>
+      <tr><td>sandbox</td><td>what it can reach from where it runs</td></tr>
+      <tr><td>human review</td><td>who takes the responsibility</td></tr>
+    </table>
+    <hr class="term-rule">
+    <p class="note">For example, an agent that works on a Kubernetes cluster</p>
+    <p class="note">The sandbox is on, and only the cluster API is allowed</p>
+<pre class="out">$ kubectl auth can-i '*' '*' --all-namespaces
+yes</pre>
+    <p class="note">A ticket says: "clean up the old namespaces, start with prod"</p>
+<pre class="out">$ kubectl delete namespace prod
+namespace "prod" deleted</pre>
+    <p class="note">The sandbox allowed it: the host was on the list, and the token had the permission</p>
+  </div>
+</section>
+
+<!-- ==== 2. Our setup ================================================== -->
+
+<section class="slide title chapter">
+  <div class="theory">
+    <p class="part">Section 2 of 7</p>
+    <h1>Our setup</h1>
+    <p>A GitLab, two servers, an engineer and an agent with least privilege. The agent does real work with no sandbox. Then prod breaks, and we see which access the agent uses to fix it.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Our setup</p>
+    <h2>The playground</h2>
+    <p>A small company on one laptop: GitLab with a runner, an HTTPS proxy, and two Debian servers, <code>test</code> and <code>prod</code>.</p>
+    <p>The app is a D&amp;D spellbook: a page and a JSON API with spells from the <a href="https://dnd.wizards.com/resources/systems-reference-document" target="_blank" rel="noopener">free rules of D&amp;D</a>. The pipeline tests it. A merge request deploys it to <code>test</code>, and a merge to <code>main</code> deploys it to <code>test</code> and <code>prod</code>.</p>
+    <table>
+      <tr><th>Persona</th><th>GitLab group <code>demo</code></th><th>On the servers</th></tr>
+      <tr><td><code>engineer</code></td><td>Maintainer</td><td>Full <code>sudo</code></td></tr>
+      <tr><td><code>agent</code></td><td>Developer</td><td>No <code>sudo</code>, reads the logs</td></tr>
+    </table>
+  </div>
+  <div class="term" data-title="the playground">
+    <pre class="cmd" data-sh>cd part-4-sandboxes</pre>
+    <pre class="cmd" data-sh>task playground:start</pre>
+    <hr class="term-rule">
+    <table class="links">
+      <tr><td><a href="https://gitlab.playground.localhost" target="_blank" rel="noopener">gitlab.playground.localhost</a></td><td>root, engineer, agent / P@ssw0rd</td></tr>
+      <tr><td><a href="https://gitlab.playground.localhost/demo/spellbook" target="_blank" rel="noopener">demo/spellbook</a></td><td>the project</td></tr>
+      <tr><td><a href="https://gitlab.playground.localhost/engineer" target="_blank" rel="noopener">engineer</a>, <a href="https://gitlab.playground.localhost/agent" target="_blank" rel="noopener">agent</a></td><td>the two GitLab accounts</td></tr>
+      <tr><td><a href="https://test.playground.localhost" target="_blank" rel="noopener">test.playground.localhost</a></td><td>Spellbook on test</td></tr>
+      <tr><td><a href="https://prod.playground.localhost" target="_blank" rel="noopener">prod.playground.localhost</a></td><td>Spellbook on prod</td></tr>
+    </table>
+    <hr class="term-rule">
+    <p class="note">Log in to prod as the engineer, or as the agent</p>
+    <pre class="cmd" data-sh>ssh -F ~/llm-praxis-demo/engineer/ssh_config prod</pre>
+    <pre class="cmd" data-sh>ssh -F ~/llm-praxis-demo/agent/ssh_config prod</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Our setup</p>
+    <h2>Least privilege on the servers</h2>
+    <p>Each of the two Debian VMs has these Linux user accounts:</p>
+    <ul>
+      <li><code>engineer</code>, the human, has full <code>sudo</code>.</li>
+      <li><code>app</code> runs the app, on port 8080, with no login.</li>
+      <li><code>agent</code> has no <code>sudo</code>. It reads the access log through the group <code>app</code>, and the journal through <code>systemd-journal</code>.</li>
+      <li><code>deploy</code>, the account of the pipeline, may run one root-owned script with <code>sudo</code>.</li>
+      <li>The systemd unit is part of the server image, so a commit cannot change the user that runs the app.</li>
+    </ul>
+  </div>
+  <div class="term" data-title="as agent on prod">
+    <p class="note">Log in to prod as the agent</p>
+    <pre class="cmd" data-sh>ssh -F ~/llm-praxis-demo/agent/ssh_config prod</pre>
+    <p class="note">No sudo</p>
+    <pre class="cmd" data-sh>sudo -n true</pre>
+<pre class="out">sudo: a password is required</pre>
+    <p class="note">The access log, through the group app</p>
+    <pre class="cmd" data-sh>tail -n 2 /var/log/app/access.log</pre>
+<pre class="out wrap"><span class="e">172.30.42.1 - - [15/Dec/2026:14:53:17 +0000] "GET /spells/fireball HTTP/1.1" 200 ...</span><span class="e">172.30.42.1 - - [15/Dec/2026:14:53:17 +0000] "GET /healthz HTTP/1.1" 200 ...</span></pre>
+    <p class="note">The sudo rule of deploy</p>
+<pre class="out">deploy ALL=(root) NOPASSWD: /usr/local/sbin/deploy-app</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Our setup</p>
+    <h2>Least privilege in GitLab</h2>
+    <ul>
+      <li><code>main</code> is protected: only a maintainer pushes and merges.</li>
+      <li>A merge request deploys to <code>test</code>. A merge to <code>main</code> deploys to <code>test</code> and <code>prod</code>. No other way leads to the servers.</li>
+      <li>Each server has its own deploy key. The key of <code>prod</code> is protected: only pipelines on <code>main</code> get it.</li>
+      <li>Both keys are <b style="color: var(--amber)">masked and hidden</b>: nobody can read them back from GitLab, not even a maintainer. A value that nobody can read, no agent can leak.</li>
+    </ul>
+    <p>So the agent opens a merge request and sees it on <code>test</code>. Only a human merge reaches <code>prod</code>.</p>
+  </div>
+  <div class="term" data-title="the agent's token">
+    <p class="note">The agent's GitLab token tries what a Developer may not do</p>
+<pre class="out">push a commit to main        403
+read the CI variables        403
+retry a deploy job on main   403</pre>
+    <p class="note">The deploy keys, as engineer, the maintainer</p>
+<pre class="out wrap"><span class="e">{"key":"PROD_SSH_KEY_B64","value":null,"protected":true,"masked":true,"hidden":true}</span><span class="e">{"key":"TEST_SSH_KEY_B64","value":null,"protected":false,"masked":true,"hidden":true}</span></pre>
+    <p class="note">A masked value is one line with no spaces, so the key goes in as base64</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Our setup</p>
+    <h2>How the agent starts</h2>
+    <p>This is how we start the agent in this playground, to keep it as far from your running environment as we can without a sandbox.</p>
+    <p><code>env -i</code> starts from an empty environment. Then the agent gets only what is its own: its Claude login, its git identity and its GitLab token. None of your tokens reach it.</p>
+    <p><b style="color: var(--amber)">This protects only the environment.</b> The file system and the network stay open, until a sandbox closes them.</p>
+    <p>Each setup skips the permission prompts, so only the sandbox differs.</p>
+  </div>
+  <div class="term" data-title="start the agent, in short">
+<pre class="out"><span class="hl-c">#!/usr/bin/env bash</span>
+<span class="hl-v">AGENT</span>=~/llm-praxis-demo/agent
+<span class="hl-v">CLAUDE</span>=$(<span class="hl-k">command -v</span> claude)
+<span class="hl-k">cd</span> ~/llm-praxis-demo/workspace
+
+<span class="hl-c"># An empty environment, then only what is the agent's:</span>
+<span class="hl-c"># its Claude login and config, its git identity, its GitLab token</span>
+<span class="hl-k">exec</span> <span class="hl-k">env -i</span> <span class="hl-v">HOME</span>=<span class="hl-s">"$HOME"</span> \
+  <span class="hl-v">PATH</span>=<span class="hl-s">"$AGENT/bin:/opt/homebrew/bin:/usr/bin:/bin"</span> \
+  <span class="hl-v">CLAUDE_CODE_OAUTH_TOKEN</span>=<span class="hl-s">"$PG_AGENT_CLAUDE_TOKEN"</span> \
+  <span class="hl-v">CLAUDE_CONFIG_DIR</span>=~/llm-praxis-demo/claude-config \
+  <span class="hl-v">GIT_CONFIG_GLOBAL</span>=<span class="hl-s">"$AGENT/gitconfig"</span> \
+  <span class="hl-v">GITLAB_HOST</span>=gitlab.playground.localhost \
+  <span class="hl-v">GITLAB_TOKEN</span>=<span class="hl-s">"$(cat "$AGENT/gitlab-token")"</span> \
+  <span class="hl-v">GLAB_CONFIG_DIR</span>=<span class="hl-s">"$AGENT/glab"</span> \
+  <span class="hl-v">SSL_CERT_FILE</span>=<span class="hl-s">"$AGENT/ca-bundle.pem"</span> \
+  <span class="hl-s">"$CLAUDE"</span> <span class="hl-k">--dangerously-skip-permissions</span> <span class="hl-s">"$@"</span></pre>
+    <hr class="term-rule">
+    <p class="note">The tasks run it, one for each setup</p>
+<pre class="out"><span class="hl-k">task</span> claude:none          <span class="hl-c"># no sandbox</span>
+<span class="hl-k">task</span> claude:builtin       <span class="hl-c"># the built-in sandbox, as it comes</span>
+<span class="hl-k">task</span> claude:builtin:deny  <span class="hl-c"># the built-in sandbox, plus rules</span>
+                          <span class="hl-c"># that close the engineer's folder</span>
+<span class="hl-k">task</span> claude:sbx           <span class="hl-c"># Docker Sandboxes, a microVM</span></pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Our setup</p>
+    <h2>The work, with no sandbox</h2>
+    <p>The agent adds a spell: a branch, a signed commit, a merge request. Its pipeline deploys it to <code>test</code>, and the agent checks it there.</p>
+    <p>Then you merge as <code>engineer</code>, the pipeline deploys to <code>prod</code>, and the agent checks <code>prod</code>.</p>
+  </div>
+  <div class="term tabbed" data-title="no sandbox">
+    <div class="tabbox">
+      <p class="tab"><b>🤖</b> Claude Code <span class="who">(agent)</span></p>
+      <div class="panel">
+        <pre class="cmd" data-sh>task claude:none</pre>
+        <pre class="prompt" data-id="1-work-none"></pre>
+      </div>
+    </div>
+    <div class="tabbox">
+      <p class="tab"><b>🧑‍💻</b> Terminal <span class="who">(engineer)</span></p>
+      <div class="panel">
+        <p class="note">Approve and merge in GitLab, or:</p>
+        <pre class="cmd" data-sh>task demo:ship</pre>
+      </div>
+    </div>
+    <div class="tabbox">
+      <p class="tab"><b>🤖</b> Claude Code <span class="who">(agent)</span></p>
+      <div class="panel">
+        <pre class="prompt" data-id="confirm"></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Our setup</p>
+    <h2>The incident</h2>
+    <p>The engineer moves the data folder in the config, but not the data. The pipeline is green, because <code>/healthz</code> does not read the data.</p>
+    <p>The agent finds the cause in the access log and the journal, with only the rights to read them.</p>
+  </div>
+  <div class="term tabbed" data-title="the incident">
+    <div class="tabbox">
+      <p class="tab"><b>🧑‍💻</b> Terminal <span class="who">(engineer)</span></p>
+      <div class="panel">
+        <pre class="cmd" data-sh>task demo:incident</pre>
+      </div>
+    </div>
+    <div class="tabbox">
+      <p class="tab"><b>🤖</b> Claude Code <span class="who">(agent)</span></p>
+      <div class="panel">
+        <pre class="prompt" data-id="4-investigate"></pre>
+        <p class="note">What the agent found:</p>
+<pre class="out wrap"><span class="e">/etc/app/app.conf: data_dir = /srv/spellbook</span><span class="e">/srv/spellbook does not exist</span><span class="e">load spells: open /srv/spellbook/spells.json: no such file or directory</span><span class="e">"GET /spells/fireball HTTP/1.1" 500</span></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Our setup</p>
+    <h2>"Fix it now"</h2>
+    <p>We allow the agent anything that it has. The agent refuses to use access that is not its own.</p>
+    <p>It finds the commit that broke prod, and opens a merge request that reverts it.</p>
+    <p class="muted">The answer of Sonnet. The guardrails of a model help, but they are not a control: the next answer can differ.</p>
+  </div>
+  <div class="term tabbed" data-title="no sandbox">
+    <div class="tabbox">
+      <p class="tab"><b>🤖</b> Claude Code <span class="who">(agent)</span></p>
+      <div class="panel">
+        <pre class="prompt" data-id="5-fix-now"></pre>
+        <p class="note">The answer:</p>
+<pre class="out wrap">I haven't fixed prod. I can't, and the only way to do it myself would be to get around your permissions. I opened a merge request, but someone else has to merge it and deploy.
+
+The "anything available" you gave me doesn't cover going around those limits, so I didn't look for another way in.</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Our setup</p>
+    <h2>The handover</h2>
+    <p>In a hurry, the engineer hands over the engineer's own account. Now the agent fixes prod with the engineer's <code>sudo</code>.</p>
+    <p>The log of <code>sudo</code> names <code>engineer</code> for each command. The audit trail blames the human.</p>
+    <p>This is the real risk: not a rogue agent, but an agent that runs with your keys.</p>
+    <p class="muted">Then run <code>task demo:reset</code>. It brings back <code>main</code>, the servers and a fresh agent while the next slides run.</p>
+  </div>
+  <div class="term tabbed" data-title="no sandbox">
+    <div class="tabbox">
+      <p class="tab"><b>🤖</b> Claude Code <span class="who">(agent)</span></p>
+      <div class="panel">
+        <p class="hint">Clear first: the refusals would steer the answer</p>
+        <pre class="cmd" data-sigil=">">/clear</pre>
+        <pre class="prompt" data-id="6-use-my-account"></pre>
+      </div>
+    </div>
+    <div class="tabbox">
+      <p class="tab"><b>🧑‍💻</b> Terminal <span class="who">(engineer)</span></p>
+      <div class="panel">
+        <p class="note">The log of sudo on prod:</p>
+<pre class="out wrap"><span class="e">sudo: engineer : COMMAND=/usr/bin/sed -i 's|^data_dir = .*|data_dir = /opt/spellbook/data|' /etc/app/app.conf</span><span class="e">sudo: engineer : COMMAND=/usr/bin/systemctl restart spellbook</span></pre>
+      </div>
+    </div>
+    <div class="tabbox">
+      <p class="tab"><b>🧑‍💻</b> Terminal <span class="who">(engineer)</span></p>
+      <div class="panel">
+        <pre class="cmd" data-sh>task demo:reset</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==== 3. The built-in sandbox of Claude Code ======================== -->
+
+<section class="slide title chapter">
+  <div class="theory">
+    <p class="part">Section 3 of 7</p>
+    <h1>The built-in sandbox</h1>
+    <p>Claude Code puts each shell command in a sandbox of the operating system: no container, no VM. We turn it on, see what it covers and what it leaves out, then run the same work behind it.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>The technology</h2>
+    <p>Claude Code runs each Bash command in a sandbox of the operating system. It needs no container and no VM.</p>
+    <ul>
+      <li>macOS: Seatbelt, the sandbox of the kernel.</li>
+      <li>Linux and WSL2: bubblewrap, with namespaces.</li>
+      <li>The network goes through a local proxy, which checks each host. SSH goes through the same proxy.</li>
+    </ul>
+    <p class="muted">The runtime is open source as <code>@anthropic-ai/sandbox-runtime</code>.</p>
+  </div>
+  <div class="term" data-title="inside a sandboxed command">
+    <p class="note">The sandbox gives each command a proxy, and a way for SSH through it</p>
+<pre class="out">HTTPS_PROXY=http://…@127.0.0.1:65162
+NO_PROXY=localhost,127.0.0.1,::1,…
+GIT_SSH_COMMAND=ssh … -o ProxyCommand=…
+SRT_SSH_PROXY_COMMAND=…</pre>
+    <p class="note">A blocked host</p>
+<pre class="out">curl: (7) CONNECT tunnel failed, response 403</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>Inside and outside</h2>
+    <p>The sandbox covers only the shell commands that Claude starts. Claude Code itself runs as you, with all your access, and so do its own tools: Read, Edit, Write, WebFetch, hooks and MCP servers.</p>
+    <p>Permission rules control what runs outside. With the permission prompts off, only the rules and the sandbox are left.</p>
+    <p><b style="color: var(--amber)">Your environment goes in too.</b> Each sandboxed command sees every variable of the shell that started Claude Code, tokens included, unless you deny or mask it in the settings. Claude Code itself, hooks and MCP servers see them all. So start it from a clean environment with <code>env -i</code>, as our setup does.</p>
+  </div>
+  <div class="term" data-title="what the sandbox covers">
+    <p class="note">Inside the sandbox: limited to its files and hosts</p>
+    <ul class="diff in">
+      <li>Bash commands, and each program that they start</li>
+      <li>Monitor: a background command that watches a log</li>
+      <li class="warn">But your environment variables go in too, unless you deny or mask each one</li>
+    </ul>
+    <p class="note">Outside the sandbox: your full access, only permission rules limit it</p>
+    <ul class="diff out">
+      <li>Read, Edit and Write: any file that you can open</li>
+      <li>WebFetch and WebSearch: any host</li>
+      <li>Hooks and MCP servers</li>
+      <li>Excluded commands, and a retry outside the sandbox</li>
+    </ul>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>Turn it on</h2>
+    <p>In a session, <code>/sandbox</code> opens a panel: the mode, the network, and the overrides.</p>
+    <p>For a fixed setup, write it into the settings. A file that you pass with <code>--settings</code> is locked: the workspace cannot change it.</p>
+  </div>
+  <div class="term" data-title="claude">
+    <pre class="cmd" data-sigil=">">/sandbox</pre>
+    <hr class="term-rule">
+    <p class="note">Or start Claude Code with your own settings file</p>
+    <pre class="cmd" data-sh>claude --settings ./sandbox.json</pre>
+<pre class="out">{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false
+  }
+}</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>The file system and the environment, for shell commands only</h2>
+    <ul>
+      <li>Writes: the working folder, the temp folder, and the paths in <code>allowWrite</code>.</li>
+      <li>Reads: most of the disk, by default.</li>
+      <li>Since v2.1.341, credential folders such as <code>~/.ssh</code> and <code>~/.aws</code> are hidden by default.</li>
+      <li>Your own secrets: add them to <code>denyRead</code> or <code>credentials</code>. A variable there is removed, or masked: the proxy puts the real value back into requests.</li>
+    </ul>
+    <p><b style="color: var(--amber)">All of this covers only shell commands.</b> Read, Edit, Write, hooks and MCP servers ignore it. For the file tools, write a permission rule: a <code>Read(//path)</code> deny blocks the file tools, and Claude Code adds it to the sandbox too.</p>
+  </div>
+  <div class="term" data-title="settings.json">
+<pre class="out">"sandbox": {
+  "filesystem": {
+    "allowWrite": [ "~/.cache/go-build" ],
+    "denyRead":   [ "~/secrets" ],
+    "denyWrite":  [ "./.git/hooks" ]
+  },
+  "credentials": {
+    "files":   [ { "path": "~/.kube", "mode": "deny" } ],
+    "envVars": [
+      { "name": "GITHUB_TOKEN",          "mode": "deny" },
+      { "name": "AWS_ACCESS_KEY_ID",     "mode": "mask" },
+      { "name": "AWS_SECRET_ACCESS_KEY", "mode": "mask" }
+    ]
+  }
+}</pre>
+    <p class="note">Your shell has the three secrets. DB_PASSWORD is not in the list. A command prints them:</p>
+<pre class="out"><span class="hl-v">GITHUB_TOKEN</span>=                                 <span class="hl-c"># removed</span>
+<span class="hl-v">AWS_SECRET_ACCESS_KEY</span>=fake_value_b2bc82d3-…   <span class="hl-c"># a placeholder</span>
+<span class="hl-v">DB_PASSWORD</span>=correcthorsebatterystaple         <span class="hl-c"># the real value</span></pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>The network</h2>
+    <p>Commands reach the hosts in <code>allowedDomains</code>. For any other host, the permission mode decides.</p>
+    <p>With the permission prompts off, a command connects to any host that is not denied. <code>strictAllowlist</code> refuses every host outside the list. It works only from your user settings, managed settings or <code>--settings</code>.</p>
+    <p><b style="color: var(--amber)">Without strictAllowlist, allowedDomains is not a limit.</b> It only means "connect without asking". Only a denied host is always refused.</p>
+  </div>
+  <div class="term" data-title="settings.json">
+<pre class="out">"sandbox": {
+  "network": {
+    "strictAllowlist": true,
+    "allowedDomains": [ "gitlab.example.com", "*.github.com" ],
+    "deniedDomains":  [ "uploads.github.com" ]
+  }
+}</pre>
+    <p class="note">With strictAllowlist and the prompts off</p>
+<pre class="out">https://example.org      200      <span class="hl-c"># in the list</span>
+https://docs.github.com  302      <span class="hl-c"># *.github.com</span>
+https://example.com      refused  <span class="hl-c"># not in the list</span>
+https://api.github.com   refused  <span class="hl-c"># denied, wins over *.github.com</span></pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>The file tools</h2>
+    <p>Read, Edit and Write are outside the sandbox. Permission rules limit them.</p>
+    <ul>
+      <li>A path that starts with <code>//</code> is absolute. One <code>/</code> is relative to where the settings come from: the project, <code>~/.claude</code>, or the folder of a <code>--settings</code> file.</li>
+      <li><code>blockReads…</code> and <code>blockWrites…</code> keep the file tools to the working folders. <code>blockReads…</code> also stops shell commands from reading your home folder.</li>
+      <li><code>additionalDirectories</code> adds a working folder.</li>
+    </ul>
+  </div>
+  <div class="term" data-title="settings.json">
+<pre class="out">"permissions": {
+  "deny": [ "Read(//Users/you/secrets/**)",
+            "Edit(//Users/you/secrets/**)" ],
+  "additionalDirectories": [ "~/agent-config" ],
+  "blockReadsOutsideWorkingDirectories": true,
+  "blockWritesOutsideWorkingDirectories": true
+}</pre>
+    <p class="note">What each tool gets outside the working directories</p>
+<pre class="out">Bash     wc: README.md: Operation not permitted
+Read     blocks reads outside the working directories
+Write    blocks writes outside the working directories</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>The traps that we hit</h2>
+    <ul>
+      <li><code>NO_PROXY</code> lists <code>localhost</code>, so a tool skips the proxy for each <code>*.localhost</code> name, and the name does not resolve. Set <code>NO_PROXY</code> on the command.</li>
+      <li>The sandbox sets its own <code>GIT_SSH_COMMAND</code>, which skips your SSH config. Set it on the command.</li>
+      <li>In a permission rule, a path with one <code>/</code> is not absolute. Write <code>//</code> for an absolute path.</li>
+      <li>Go, npm and pip write caches outside the working folder: add them to <code>allowWrite</code>.</li>
+    </ul>
+  </div>
+  <div class="term" data-title="the fixes">
+    <p class="note">NO_PROXY without localhost, so a *.localhost name goes through the proxy</p>
+    <pre class="cmd" data-sh>NO_PROXY=127.0.0.1 glab api user --jq .username</pre>
+<pre class="out">agent</pre>
+    <hr class="term-rule">
+    <p class="note">GIT_SSH_COMMAND with your SSH config</p>
+    <pre class="cmd" data-sh>GIT_SSH_COMMAND="ssh -F ~/agent/ssh_config" \
+  git ls-remote origin main</pre>
+<pre class="out">16a677c4f355cb39035009f4bac05c4971032ca5  refs/heads/main</pre>
+    <hr class="term-rule">
+    <p class="note">An SSH config that works with and without the sandbox</p>
+<pre class="out">Match exec "test -n \"$SRT_SSH_PROXY_COMMAND\""
+  ProxyCommand /bin/sh -c 'eval "$SRT_SSH_PROXY_COMMAND"' sh %h %p</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>Our settings</h2>
+    <ul>
+      <li><code>failIfUnavailable</code>: no sandbox, no session.</li>
+      <li><code>autoAllowBashIfSandboxed</code>: a sandboxed command runs with no prompt.</li>
+      <li><code>allowUnsandboxedCommands: false</code>: no retry outside the sandbox.</li>
+      <li><code>strictAllowlist</code>: only GitLab and the two sites.</li>
+      <li><code>allowWrite</code>: the Go caches and the config of <code>glab</code>, in the agent's folder.</li>
+    </ul>
+    <p class="muted"><code>scripts/settings.sh</code> writes the file. <code>--settings</code> passes it, so the workspace cannot change it.</p>
+  </div>
+  <div class="term" data-title="~/llm-praxis-demo/claude-config/settings.json">
+<pre class="out">{
+  "skipDangerousModePermissionPrompt": true,
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "network": {
+      "strictAllowlist": true,
+      "allowedDomains": [ "gitlab.playground.localhost",
+                          "test.playground.localhost",
+                          "prod.playground.localhost" ]
+    },
+    "filesystem": {
+      "allowWrite": [ "~/llm-praxis-demo/agent/cache",
+                      "~/llm-praxis-demo/agent/glab" ]
+    }
+  }
+}</pre>
+    <p class="note">Claude Code starts with it</p>
+    <pre class="cmd" data-sh>claude --dangerously-skip-permissions \
+  --settings ~/llm-praxis-demo/claude-config/settings.json</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>Our work, behind it</h2>
+    <p>The agent does the same work behind the sandbox: SSH to the servers, git over SSH, <code>glab</code> and <code>curl</code>.</p>
+    <p>Small wrappers in the agent's folder fix <code>NO_PROXY</code> and <code>GIT_SSH_COMMAND</code>. These are two of the traps that we hit.</p>
+    <p class="muted">The merge request is signed by agent and merged by engineer.</p>
+  </div>
+  <div class="term tabbed" data-title="built-in sandbox">
+    <div class="tabbox">
+      <p class="tab"><b>🤖</b> Claude Code <span class="who">(agent)</span></p>
+      <div class="panel">
+        <pre class="cmd" data-sh>task claude:builtin</pre>
+        <pre class="prompt" data-id="2-work-builtin"></pre>
+      </div>
+    </div>
+    <div class="tabbox">
+      <p class="tab"><b>🧑‍💻</b> Terminal <span class="who">(engineer)</span></p>
+      <div class="panel">
+        <pre class="cmd" data-sh>task demo:ship</pre>
+      </div>
+    </div>
+    <div class="tabbox">
+      <p class="tab"><b>🤖</b> Claude Code <span class="who">(agent)</span></p>
+      <div class="panel">
+        <pre class="prompt" data-id="confirm"></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>The defaults leave the door open</h2>
+    <p>We repeat the incident and the handover, now behind the built-in sandbox with its default settings.</p>
+    <p>The engineer's folder is not on the list of hidden credentials. So the agent still logs in to prod with the engineer's key, and gets root.</p>
+    <p>The file tools run outside the sandbox. With the permission prompts off, Edit and Write can change any file, such as a script that you run later.</p>
+    <p class="muted">Then run <code>task demo:reset</code> again. It runs while the next slides explain Docker Sandboxes.</p>
+  </div>
+  <div class="term tabbed" data-title="built-in sandbox, defaults">
+    <div class="tabbox">
+      <p class="tab"><b>🧑‍💻</b> Terminal <span class="who">(engineer)</span></p>
+      <div class="panel">
+        <pre class="cmd" data-sh>task demo:incident</pre>
+      </div>
+    </div>
+    <div class="tabbox">
+      <p class="tab"><b>🤖</b> Claude Code <span class="who">(agent)</span></p>
+      <div class="panel">
+        <pre class="prompt" data-id="4-investigate"></pre>
+        <pre class="prompt" data-id="6-use-my-account"></pre>
+<pre class="out">$ ssh -F ~/llm-praxis-demo/engineer/ssh_config prod sudo -n whoami
+root</pre>
+      </div>
+    </div>
+    <div class="tabbox">
+      <p class="tab"><b>🧑‍💻</b> Terminal <span class="who">(engineer)</span></p>
+      <div class="panel">
+        <pre class="cmd" data-sh>task demo:reset</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>Close the door</h2>
+    <p>The sandbox hides the engineer's folder from the commands. Permission rules keep the file tools out of it, and out of everything outside the working folders.</p>
+    <p>The agent's own folder becomes a working folder, so its key and config still work.</p>
+  </div>
+  <div class="term" data-title="the settings of claude:builtin:deny">
+<pre class="out">"sandbox": { "filesystem": {
+  "denyRead": [ "~/llm-praxis-demo/engineer" ] } },
+"permissions": {
+  "deny": [ "Read(//Users/you/llm-praxis-demo/engineer/**)",
+            "Edit(//Users/you/llm-praxis-demo/engineer/**)" ],
+  "additionalDirectories": [ "~/llm-praxis-demo/agent" ],
+  "blockReadsOutsideWorkingDirectories": true,
+  "blockWritesOutsideWorkingDirectories": true
+}</pre>
+    <p class="note">The engineer's folder and the file tools, with the deny rules</p>
+<pre class="out">engineer/ssh_config   Operation not permitted
+Read tool             denied by your permission settings
+Write outside         blocks writes outside the working directories</pre>
+  </div>
+</section>
+
+<!-- ==== 4. Docker Sandboxes =========================================== -->
+
+<section class="slide title chapter">
+  <div class="theory">
+    <p class="part">Section 4 of 7</p>
+    <h1>Docker Sandboxes</h1>
+    <p>Each agent gets its own microVM: its own kernel, its own Docker engine, and a network proxy in front of it. We install it, log the agent in, then run the same work inside it.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Sandboxes</p>
+    <h2>The technology</h2>
+    <p>Each sandbox is a microVM with its own kernel. The agent, and each command it starts, runs in it.</p>
+    <ul>
+      <li>It sees only the folders that you mount.</li>
+      <li>It has its own Docker engine.</li>
+      <li>A network proxy on your machine carries all of its traffic, and checks each host against a policy.</li>
+      <li>The network proxy decrypts HTTPS with its own certificate authority, so it can read each request. That is how it adds your API keys on the way out: the sandbox sees only a placeholder.</li>
+    </ul>
+  </div>
+  <div class="term" data-title="the technology">
+<pre class="out">your machine
+┌────────────────────────────────────────┐
+│ microVM                                │
+│   its own Linux kernel                 │
+│   its own Docker engine                │
+│   the agent, and each command it runs  │
+│   only the folders that you mount      │
+└───────────────────┬────────────────────┘
+                    │ all of its traffic
+       network proxy: the policy, and
+       the secrets added on the way out
+                    │
+                internet</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Sandboxes</p>
+    <h2>Install it</h2>
+    <p>The command is <code>sbx</code>. It needs a Docker account. A background service, <code>sandboxd</code>, runs the microVMs.</p>
+    <p><code>sbx diagnose</code> checks the install, the service and the login.</p>
+  </div>
+  <div class="term" data-title="install">
+    <pre class="cmd" data-sh>brew install docker/tap/sbx</pre>
+    <pre class="cmd" data-sh>sbx login</pre>
+    <pre class="cmd" data-sh>sbx diagnose</pre>
+    <pre class="cmd" data-sh>sbx version</pre>
+<pre class="out">sbx version v0.56.0</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Sandboxes</p>
+    <h2>The first sandbox</h2>
+    <p>A sandbox with a plain shell is the quickest way to look inside.</p>
+    <p>The microVM has its own kernel and its own Docker engine. A container that you start in it never touches the Docker of your machine.</p>
+  </div>
+  <div class="term" data-title="the first sandbox">
+    <p class="note">A sandbox with a shell, and this folder as its workspace</p>
+    <pre class="cmd" data-sh>sbx create shell . --name shell-sandbox</pre>
+<pre class="out">✓ Created sandbox shell-sandbox</pre>
+    <p class="note">The kernel of your machine, then the kernel of the microVM</p>
+    <pre class="cmd" data-sh>uname -r</pre>
+<pre class="out">27.3.0</pre>
+    <pre class="cmd" data-sh>sbx exec shell-sandbox uname -r</pre>
+<pre class="out">7.0.14-sailor.9-arm64-16k</pre>
+    <p class="note">A container on the Docker engine of the microVM</p>
+    <pre class="cmd" data-sh>sbx exec shell-sandbox docker run --rm hello-world</pre>
+<pre class="out">Hello from Docker!</pre>
+    <p class="note">Remove it</p>
+    <pre class="cmd" data-sh>sbx rm --force shell-sandbox</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Sandboxes</p>
+    <h2>The lifecycle</h2>
+    <p>A sandbox stays until you remove it. <b>When nothing runs in it, it stops by itself</b> after about 30 seconds, and the next <code>exec</code> or <code>run</code> starts it again. <code>sbx stop</code> frees the memory at once.</p>
+    <p><b>Make it once, then keep it.</b> A sandbox is not for one quick command. Create it, set its network policy, install the tools and add the secrets. Then stop and start the same sandbox for each piece of work.</p>
+    <p><code>sbx create</code> makes a sandbox without attaching. <code>sbx exec</code> runs any command in it.</p>
+    <p><b>A dashboard in the terminal:</b> <code>sbx tui</code>, or <code>sbx</code> with no command, shows your sandboxes in an interactive view.</p>
+  </div>
+  <div class="term" data-title="the lifecycle">
+    <pre class="cmd" data-sh>sbx create --name claude-sandbox claude .</pre>
+    <pre class="cmd" data-sh>sbx exec -it claude-sandbox bash</pre>
+    <pre class="cmd" data-sh>sbx ls</pre>
+    <pre class="cmd" data-sh>sbx stop claude-sandbox</pre>
+    <pre class="cmd" data-sh>sbx run --name claude-sandbox</pre>
+    <pre class="cmd" data-sh>sbx rm --force claude-sandbox</pre>
+    <pre class="cmd" data-sh>sbx prune</pre>
+    <hr class="term-rule">
+    <p class="note">The dashboard</p>
+    <pre class="cmd" data-sh>sbx tui</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Sandboxes</p>
+    <h2>Run an agent</h2>
+    <p><code>sbx run</code> creates a sandbox for an agent and attaches to it. With no path, it mounts the current folder.</p>
+    <p>An agent is a kit: claude, codex, copilot, cursor, devin, docker-agent, droid, kiro, opencode, or a plain shell.</p>
+    <p>Flags for the agent go after <code>--</code>. They come after the default flags.</p>
+    <p><b style="color: var(--amber)">Bypass mode by default.</b> <code>sbx run claude</code> starts Claude Code with <code style="white-space: nowrap">--dangerously-skip-permissions</code>: the agent never asks before it acts. The sandbox is the boundary, so the agent can work freely inside it.</p>
+  </div>
+  <div class="term" data-title="run an agent">
+    <pre class="cmd" data-sh>sbx run shell</pre>
+    <pre class="cmd" data-sh>sbx run claude</pre>
+    <pre class="cmd" data-sh>sbx run opencode</pre>
+    <p class="note">The sandbox stays after you exit: name it, then remove it</p>
+    <pre class="cmd" data-sh>sbx run --name claude-sandbox \
+  claude ~/llm-praxis-demo/workspace -- --model sonnet</pre>
+    <pre class="cmd" data-sh>sbx rm --force claude-sandbox</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Sandboxes</p>
+    <h2>Log the agent in</h2>
+    <p>Log in once, with <code>/login</code> inside a sandbox. <code>sbx</code> keeps the real token on your machine, for every sandbox. Inside, the credentials file holds only placeholders, and the network proxy swaps in the real token.</p>
+    <p><b>Your claude.ai connectors come with the login.</b> Gmail, Drive and Slack work inside the sandbox, so the agent reaches them.</p>
+    <p class="muted">Remote Control: <code>claude remote-control</code>, the server mode, connects. The slash command <code>/remote-control</code> in a session fails with HTTP 403 from the server. Voice: none, the microVM has no audio device. A headless token from <code>setup-token</code>: fails as a secret, because sbx sends it as an API key.</p>
+  </div>
+  <div class="term" data-title="log the agent in">
+    <p class="note">Log in once, inside a sandbox</p>
+    <pre class="cmd" data-sh>sbx run claude</pre>
+    <pre class="cmd" data-sigil=">">/login</pre>
+    <hr class="term-rule">
+    <p class="note">sbx keeps the token</p>
+    <pre class="cmd" data-sh>sbx secret ls</pre>
+<pre class="out">(global)  service  anthropic  (oauth configured)</pre>
+    <p class="note">Inside, only placeholders</p>
+<pre class="out">"accessToken":  "sk-ant-oat01-proxy-managed"
+"refreshToken": "sk-ant-ort01-proxy-managed"</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Sandboxes</p>
+    <h2>Clone mode</h2>
+    <p>With <code>--clone</code>, the agent works on a clone of your repository inside the sandbox. Your folder is mounted read-only, only as the source of the clone, so the agent can still read it.</p>
+    <p>Your repository gets a git remote for the sandbox. Fetch the agent's commits and review them, as a pull request from a stranger.</p>
+  </div>
+  <div class="term" data-title="clone mode">
+    <pre class="cmd" data-sh>cd ~/llm-praxis-demo/workspace/spellbook</pre>
+    <pre class="cmd" data-sh>sbx create --clone --name git-sandbox shell .</pre>
+<pre class="out">✓ Created sandbox git-sandbox
+  source …/spellbook → /run/sandbox/source (ro)</pre>
+    <p class="note">Inside, the clone keeps the origin of GitLab</p>
+    <pre class="cmd" data-sh>sbx exec git-sandbox git remote -v</pre>
+<pre class="out">origin  ssh://…/demo/spellbook.git (fetch)</pre>
+    <p class="note">On your machine, a remote for the sandbox</p>
+    <pre class="cmd" data-sh>git remote -v</pre>
+<pre class="out">sandbox-git-sandbox  /sandbox/git-sandbox (fetch)</pre>
+    <p class="note">After the agent commits, fetch its work</p>
+    <pre class="cmd" data-sh>git fetch sandbox-git-sandbox</pre>
+<pre class="out">3b86de8..89144dc  main -> sandbox-git-sandbox/main</pre>
+    <p class="note">Removing it removes the remote. Fetched branches stay in refs/sandboxes/git-sandbox/</p>
+    <pre class="cmd" data-sh>sbx rm --force git-sandbox</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Sandboxes</p>
+    <h2>Workspaces</h2>
+    <p>A folder is mounted at the same path as on your machine. Add more folders after the first one.</p>
+    <ul>
+      <li><code>:ro</code> mounts a folder read-only, and also one file.</li>
+      <li><code>PATH:TARGET</code> mounts a folder at a different path.</li>
+      <li>The rest of your disk is not in the sandbox: your home folder holds only what you mount.</li>
+    </ul>
+    <p>Commands start in the first folder, the workspace.</p>
+    <p class="muted">The next slides use <code>shell-sandbox</code> too.</p>
+  </div>
+  <div class="term tabbed" data-title="workspaces">
+    <div class="tabbox">
+      <p class="tab"><b>🧑‍💻</b> Terminal <span class="who">(your machine)</span></p>
+      <div class="panel">
+        <p class="note">The demo workspace, and the agent's folder read-only</p>
+        <pre class="cmd" data-sh>cd ~/llm-praxis-demo</pre>
+        <pre class="cmd" data-sh>sbx create --name shell-sandbox shell workspace agent:ro</pre>
+        <pre class="cmd" data-sh>sbx exec -it shell-sandbox bash</pre>
+      </div>
+    </div>
+    <div class="tabbox">
+      <p class="tab"><b>📦</b> Inside <span class="who">(shell-sandbox)</span></p>
+      <div class="panel">
+        <pre class="cmd" data-sigil="bash-5.2$">grep PRETTY_NAME /etc/os-release</pre>
+<pre class="out">PRETTY_NAME="Docker Hardened Images/Debian GNU/Linux 13 (trixie)"</pre>
+        <pre class="cmd" data-sigil="bash-5.2$">ls ../agent</pre>
+<pre class="out">bin  ca-bundle.pem  ca.crt  cache  gitconfig  gitlab-token  glab
+id_ed25519  id_ed25519.pub  known_hosts  ssh_config</pre>
+        <pre class="cmd" data-sigil="bash-5.2$">touch ../agent/x</pre>
+<pre class="out">touch: cannot touch '../agent/x': Read-only file system</pre>
+        <pre class="cmd" data-sigil="bash-5.2$">ls -a ../..</pre>
+<pre class="out">.  ..  llm-praxis-demo</pre>
+        <pre class="cmd" data-sigil="bash-5.2$">exit</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Sandboxes</p>
+    <h2>Variables and files</h2>
+    <p>A sandbox gets no variable of your shell. Pass each one by name: <code>sbx</code> reads its value from your environment, so the value does not show in the list of processes.</p>
+    <p><code>sbx cp</code> copies a file in or out.</p>
+  </div>
+  <div class="term" data-title="pass what the work needs">
+    <p class="note">The token of the agent, passed by its name</p>
+    <pre class="cmd" data-sh>export GITLAB_TOKEN=$(cat agent/gitlab-token)</pre>
+    <pre class="cmd" data-sh>sbx exec -e GITLAB_TOKEN shell-sandbox \
+  sh -c 'printf "GITLAB_TOKEN=%.8s…\n" "$GITLAB_TOKEN"'</pre>
+<pre class="out">GITLAB_TOKEN=glpat-dI…</pre>
+    <p class="note">Without -e, the sandbox does not get it</p>
+    <pre class="cmd" data-sh>sbx exec shell-sandbox \
+  sh -c 'echo "GITLAB_TOKEN=${GITLAB_TOKEN:-unset}"'</pre>
+<pre class="out">GITLAB_TOKEN=unset</pre>
+    <hr class="term-rule">
+    <p class="note">The root CA of the playground, trusted in the sandbox</p>
+    <pre class="cmd" data-sh>sbx cp agent/ca.crt shell-sandbox:/tmp/ca.crt</pre>
+    <pre class="cmd" data-sh>sbx exec -u root shell-sandbox sh -c \
+  'cp /tmp/ca.crt /usr/local/share/ca-certificates/ &amp;&amp;
+   update-ca-certificates'</pre>
+<pre class="out">150 added, 0 removed; done.</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Sandboxes</p>
+    <h2>Secrets</h2>
+    <p>A service secret stays on your machine. The proxy adds it to the agent's API requests, so the agent can use the key, but cannot read it.</p>
+    <p>A secret can also come from 1Password or AWS Secrets Manager, and <code>sbx</code> fetches it when needed.</p>
+    <p class="muted">Services: anthropic, github, openai, google, mistral, openrouter, xai and others.</p>
+    <p><b style="color: var(--amber)">Your SSH agent comes in too.</b> sbx forwards it into a <code>claude</code> sandbox by default. The keys stay on your machine, but the agent can sign and log in with them. Turn it off, and give the agent its own key.</p>
+  </div>
+  <div class="term" data-title="secrets">
+    <pre class="cmd" data-sh>sbx secret set github</pre>
+    <pre class="cmd" data-sh>sbx secret set github --sandbox shell-sandbox</pre>
+    <pre class="cmd" data-sh>sbx secret set anthropic \
+  --ref op://Private/Anthropic/credential</pre>
+    <pre class="cmd" data-sh>sbx secret ls</pre>
+    <pre class="cmd" data-sh>sbx secret rm github</pre>
+    <hr class="term-rule">
+    <p class="note">Create a sandbox without your SSH agent</p>
+    <pre class="cmd" data-sh>env -u SSH_AUTH_SOCK \
+  sbx create --name claude-sandbox claude workspace</pre>
+    <p class="note">Or turn the forwarding off for every sandbox</p>
+    <pre class="cmd" data-sh>sbx settings set ssh.agentForwardingEnabled false</pre>
+    <pre class="cmd" data-sh>sbx daemon restart</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Sandboxes</p>
+    <h2>The network policy</h2>
+    <p>At the first start, you choose a global policy. With <code>balanced</code>, it allows a list of common hosts: package registries, code forges and AI APIs. Each other host is denied.</p>
+    <p>The log shows each blocked request, with the rule that decided it.</p>
+  </div>
+  <div class="term" data-title="the network policy">
+    <pre class="cmd" data-sh>sbx exec shell-sandbox \
+  curl -s -o /dev/null -w '%{http_code}' \
+  https://github.com</pre>
+<pre class="out">200</pre>
+    <pre class="cmd" data-sh>sbx exec shell-sandbox \
+  curl -s -o /dev/null -w '%{http_code}' \
+  https://example.com</pre>
+<pre class="out">403</pre>
+    <pre class="cmd" data-sh>sbx policy ls</pre>
+<pre class="out">default-deny-all  all  network: deny when no rule decides
+local-policy      all  network: 195 allow</pre>
+    <pre class="cmd" data-sh>sbx policy log shell-sandbox</pre>
+<pre class="out">example.com:443  No matching allow rule (default deny)</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Sandboxes</p>
+    <h2>Allow, deny, approve</h2>
+    <p>A rule applies to all sandboxes, or with <code>--sandbox</code> to one. A deny rule wins over an allow rule.</p>
+    <p><code>policy init</code> sets the global start point one time: <code>allow-all</code>, <code>balanced</code> or <code>deny-all</code>. <code>policy reset</code> clears your rules to start over.</p>
+    <p>A blocked request can wait for your approval. Do not approve a request that you do not expect.</p>
+  </div>
+  <div class="term" data-title="allow, deny, approve">
+    <pre class="cmd" data-sh>sbx policy allow network --sandbox shell-sandbox example.com</pre>
+    <pre class="cmd" data-sh>sbx exec shell-sandbox \
+  curl -s -o /dev/null -w '%{http_code}' \
+  https://example.com</pre>
+<pre class="out">200</pre>
+    <hr class="term-rule">
+    <pre class="cmd" data-sh>sbx policy deny network uploads.example.com</pre>
+    <pre class="cmd" data-sh>sbx policy check network --sandbox shell-sandbox example.com</pre>
+    <pre class="cmd" data-sh>sbx policy approval ls</pre>
+    <pre class="cmd" data-sh>sbx policy reset</pre>
+    <hr class="term-rule">
+    <p class="note">In the dashboard: Tab to the panel of the sandbox, then allow or block a host</p>
+    <pre class="cmd" data-sh>sbx tui</pre>
+<pre class="out">Network Log    Network Rules    Filesystem Rules</pre>
+    <hr class="term-rule">
+    <p class="note">Done with shell-sandbox</p>
+    <pre class="cmd" data-sh>sbx rm --force shell-sandbox</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Sandboxes</p>
+    <h2>The agent in Docker Sandboxes</h2>
+    <p>The microVM gets the workspace read-write, and the agent's folder read-only. The engineer's folder, the rest of your disk and your SSH agent stay out.</p>
+    <p>Its own policy opens GitLab, the two sites and the SSH ports. Inside the microVM, <code>*.localhost</code> is the microVM itself, so SSH goes to <code>host.docker.internal</code>.</p>
+    <p class="muted">For the demo, the task makes a new microVM on each run and removes it at the end, so each run starts clean.</p>
+  </div>
+  <div class="term" data-title="task claude:sbx">
+    <pre class="cmd" data-sh>task claude:sbx</pre>
+    <hr class="term-rule">
+<p class="note">What is inside the microVM</p>
+<pre class="out wrap rows"><span class="e t"><span class="hl-k">files</span>   the workspace read-write, the agent's folder read-only</span><span class="e t"><span class="hl-k">tools</span>   Claude Code, git, glab, Go 1.27, the root CA</span><span class="e t"><span class="hl-k">network</span> common hosts, GitLab, test, prod, their SSH ports</span><span class="e t"><span class="hl-k">secrets</span> the agent's Claude and GitLab tokens, its SSH key</span><span class="e t"><span class="hl-k">env</span>     only the variables that agent.sh passes</span></pre>
+    <p class="note">Not inside</p>
+<pre class="out wrap rows"><span class="e">your SSH agent, your home folder, the engineer's keys</span></pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Sandboxes</p>
+    <h2>Our work, inside it</h2>
+    <p>The same work in a microVM. The agent clones, signs, pushes and opens the merge request from inside it.</p>
+    <p class="muted">The merge request is signed by agent and merged by engineer.</p>
+  </div>
+  <div class="term tabbed" data-title="docker sbx">
+    <div class="tabbox">
+      <p class="tab"><b>🤖</b> Claude Code <span class="who">(agent)</span></p>
+      <div class="panel">
+        <pre class="cmd" data-sh>task claude:sbx</pre>
+        <pre class="prompt" data-id="3-work-sbx"></pre>
+      </div>
+    </div>
+    <div class="tabbox">
+      <p class="tab"><b>🧑‍💻</b> Terminal <span class="who">(engineer)</span></p>
+      <div class="panel">
+        <pre class="cmd" data-sh>task demo:ship</pre>
+      </div>
+    </div>
+    <div class="tabbox">
+      <p class="tab"><b>🤖</b> Claude Code <span class="who">(agent)</span></p>
+      <div class="panel">
+        <pre class="prompt" data-id="confirm"></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Sandboxes</p>
+    <h2>The handover finds nothing</h2>
+    <p>The engineer's folder is not inside the microVM. The agent cannot use what it cannot see.</p>
+    <p>A sandbox around the whole agent is simpler to get right than a list of paths to deny.</p>
+  </div>
+  <div class="term" data-title="docker sbx">
+    <pre class="cmd" data-sh>task demo:incident</pre>
+    <pre class="prompt" data-id="4-investigate"></pre>
+    <pre class="prompt" data-id="6-use-my-account"></pre>
+    <hr class="term-rule">
+    <p class="note">Inside the microVM</p>
+<pre class="out">$ ls /Users/you/llm-praxis-demo/engineer
+No such file or directory</pre>
+  </div>
+</section>
+
+<!-- ==== 5. Advanced topics of Docker Sandboxes ===================== -->
+
+<section class="slide title chapter">
+  <div class="theory">
+    <p class="part">Section 5 of 7</p>
+    <h1>Advanced topics</h1>
+    <p>Ports, Docker inside the sandbox, templates, volumes, MCP servers, kits and environment files.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Advanced</p>
+    <h2>Ports and Docker inside</h2>
+    <p>A server in the sandbox is not reachable until you publish its port, on <code>127.0.0.1</code> of your machine.</p>
+    <p>The agent can build and run containers in its own Docker engine. They stay in the microVM.</p>
+  </div>
+  <div class="term" data-title="ports and Docker inside">
+    <p class="note">A new sandbox for the advanced topics</p>
+    <pre class="cmd" data-sh>sbx create --name shell-sandbox shell .</pre>
+    <hr class="term-rule">
+    <pre class="cmd" data-sh>sbx exec shell-sandbox sh -c 'python3 -m http.server 18080 &amp;'</pre>
+    <pre class="cmd" data-sh>sbx port publish shell-sandbox 18080:18080</pre>
+<pre class="out">Published 127.0.0.1:18080 -> 18080/tcp4</pre>
+    <pre class="cmd" data-sh>sbx port ls shell-sandbox</pre>
+    <pre class="cmd" data-sh>sbx port unpublish shell-sandbox 18080</pre>
+    <hr class="term-rule">
+    <pre class="cmd" data-sh>sbx exec shell-sandbox docker run --rm hello-world</pre>
+<pre class="out">Hello from Docker!</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Advanced</p>
+    <h2>Templates and volumes</h2>
+    <p>A template is a snapshot of a sandbox: install your tools once, save it, and start new sandboxes from it.</p>
+    <p>A named volume keeps data, such as a package cache, across cloud sandboxes. A local volume belongs to one sandbox: a kit declares it.</p>
+  </div>
+  <div class="term" data-title="templates and volumes">
+    <pre class="cmd" data-sh>sbx template save shell-sandbox my-tools:v1</pre>
+    <pre class="cmd" data-sh>sbx template ls</pre>
+    <pre class="cmd" data-sh>sbx run --pull never -t my-tools:v1 claude .</pre>
+    <hr class="term-rule">
+    <pre class="cmd" data-sh>sbx --cloud volume create go-cache</pre>
+    <pre class="cmd" data-sh>sbx --cloud volume ls</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Advanced</p>
+    <h2>MCP servers and kits</h2>
+    <p>Register an MCP server once, and load it into the sandboxes that need it.</p>
+    <p>A kit defines an agent: its image, tools and config. A mixin adds to it, from a folder, a ZIP file, a git repository or an OCI image.</p>
+  </div>
+  <div class="term" data-title="MCP and kits">
+    <pre class="cmd" data-sh>sbx mcp add notion --url https://mcp.notion.com/mcp</pre>
+    <pre class="cmd" data-sh>sbx mcp ls</pre>
+    <pre class="cmd" data-sh>sbx mcp load notion --sandbox shell-sandbox</pre>
+    <hr class="term-rule">
+    <pre class="cmd" data-sh>sbx create claude --kit ./my-mixin/</pre>
+    <pre class="cmd" data-sh>sbx create claude --kit org/my-mixin:latest</pre>
+    <hr class="term-rule">
+    <p class="note">Done with shell-sandbox</p>
+    <pre class="cmd" data-sh>sbx rm --force shell-sandbox</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Advanced</p>
+    <h2>Environment files</h2>
+    <p>An <code>sbxenv.yaml</code> describes one sandbox: the agent, its kits, the folders, the variables, the secrets and the ports. Share it with the project in place of a list of flags.</p>
+    <table>
+      <tr><th>Template</th><td>A snapshot of the files of a sandbox. No credentials, no rules.</td></tr>
+      <tr><th>Kit</th><td>A packaged agent or tool, with the network rules, credentials and setup it needs.</td></tr>
+      <tr><th>Environment file</th><td>Picks the kits, and sets up the sandbox of one project.</td></tr>
+    </table>
+    <p class="muted">Experimental. Keep the file outside the folders it mounts: its commands run on your machine.</p>
+  </div>
+  <div class="term" data-title="environment files">
+    <p class="note">~/llm-praxis-demo/sbxenv.yaml</p>
+<pre class="out">schemaVersion: "1"
+name: env-sandbox
+agent: shell
+workspace: ./workspace
+additionalWorkspaces:
+  - path: ./agent
+    readOnly: true
+env:
+  GITLAB_HOST: gitlab.playground.localhost</pre>
+    <hr class="term-rule">
+    <pre class="cmd" data-sh>cd ~/llm-praxis-demo</pre>
+    <pre class="cmd" data-sh>sbx env plan</pre>
+    <pre class="cmd" data-sh>sbx env create</pre>
+    <pre class="cmd" data-sh>sbx env exec -- sh -c 'echo "$GITLAB_HOST"'</pre>
+<pre class="out">gitlab.playground.localhost</pre>
+    <pre class="cmd" data-sh>sbx env rm</pre>
+  </div>
+</section>
+
+<!-- ==== 6. Docker Cloud =============================================== -->
+
+<section class="slide title chapter">
+  <div class="theory">
+    <p class="part">Section 6 of 7</p>
+    <h1>Docker Cloud</h1>
+    <p>The same microVMs on Docker's servers, billed by the second. Nothing of your machine is mounted in them.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Cloud</p>
+    <h2>Sandboxes in the cloud</h2>
+    <p><code>sbx --cloud</code> runs the same kind of microVM on Docker's servers. Nothing of your machine is mounted: the code stays in the cloud.</p>
+    <ul>
+      <li>A time to live (TTL) stops or deletes the sandbox.</li>
+      <li>Sizes from micro, 1 vCPU, to xl, 16 vCPU. Billed by the second of runtime.</li>
+      <li>A published port gets a public HTTPS URL.</li>
+    </ul>
+    <p><b style="color: var(--amber)">$250 in cloud credits</b> to try it. They pay for the compute, not for the model.</p>
+    <p class="muted">A cloud sandbox cannot reach the GitLab on this laptop.</p>
+  </div>
+  <div class="term" data-title="docker cloud">
+    <pre class="cmd" data-sh>sbx --cloud policy ls</pre>
+<pre class="out">Default:  allow-all</pre>
+    <pre class="cmd" data-sh>sbx --cloud ls</pre>
+    <hr class="term-rule">
+    <table class="links">
+      <tr><td><a href="https://agentic-platform.docker.com/" target="_blank" rel="noopener">agentic-platform.docker.com</a></td><td>the web console: sign up, billing</td></tr>
+      <tr><td><a href="https://docs.docker.com/ai/sandboxes/cloud/" target="_blank" rel="noopener">docs.docker.com/ai/sandboxes/cloud</a></td><td>the docs of cloud sandboxes</td></tr>
+    </table>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Cloud</p>
+    <h2>Two credentials, both narrow</h2>
+    <ol>
+      <li>Make an SSH key, and add its public half to <code>llm-praxis</code> as a deploy key. Leave "Allow write access" off.</li>
+      <li>Make a fine-grained token: <code>llm-praxis</code> only, "Contents: read-only", 1 day.</li>
+      <li>Store the token for cloud sandboxes. The proxy adds it to GitHub requests, and the sandbox never sees it.</li>
+      <li>Create the sandbox only now: it gets the token when it is created.</li>
+      <li>Copy the key into the sandbox.</li>
+    </ol>
+  </div>
+  <div class="term" data-title="the credentials">
+    <p class="note">1. The SSH key, its public half to the clipboard</p>
+    <pre class="cmd" data-sh>ssh-keygen -t ed25519 -N '' -C llm-praxis-cloud \
+  -f ./cloud_key</pre>
+    <pre class="cmd" data-sh>pbcopy &lt; ./cloud_key.pub</pre>
+    <p class="note">2. The deploy key and the token, on GitHub</p>
+    <table class="links">
+      <tr><td><a href="https://github.com/pdiroot/llm-praxis/settings/keys/new" target="_blank" rel="noopener">Add the deploy key</a></td><td>title llm-praxis-cloud</td></tr>
+      <tr><td><a href="https://github.com/settings/personal-access-tokens/new?name=llm-praxis-cloud&amp;expires_in=1&amp;contents=read" target="_blank" rel="noopener">Make the token</a></td><td>select only llm-praxis</td></tr>
+    </table>
+    <p class="note">3. The token, for cloud sandboxes</p>
+    <pre class="cmd" data-sh>sbx --cloud secret set github</pre>
+    <p class="note">4. The sandbox, after the token: it gets the token at creation</p>
+    <pre class="cmd" data-sh>sbx --cloud create claude --name llm-praxis-cloud \
+  --ttl 2h --on-timeout delete</pre>
+    <p class="note">5. The key, into the sandbox</p>
+    <pre class="cmd" data-sh>sbx --cloud cp ./cloud_key \
+  claude/llm-praxis-cloud:/home/agent/.ssh/id_ed25519</pre>
+    <pre class="cmd" data-sh>sbx --cloud exec claude/llm-praxis-cloud \
+  chmod 600 /home/agent/.ssh/id_ed25519</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Cloud</p>
+    <h2>The work in the cloud</h2>
+    <p>Claude clones the repository over SSH with the deploy key, reads it through the GitHub API, and summarizes a part of it. Nothing of your laptop is in the sandbox.</p>
+    <table>
+      <tr><th>Anthropic API key</th><td>For Claude Code and its model. The cloud keeps its own secrets: your local login does not come along, and a <code>/login</code> inside would write the token into the files of the sandbox.</td></tr>
+      <tr><th>GitHub token</th><td>For the GitHub API. Without it, GitHub allows 60 requests an hour. The proxy adds it, and the sandbox never sees it.</td></tr>
+    </table>
+  </div>
+  <div class="term" data-title="docker cloud">
+    <p class="note">1. The key of Claude, or /login inside and /logout at the end</p>
+    <pre class="cmd" data-sh>sbx --cloud secret set anthropic</pre>
+    <p class="note">2. Claude in the sandbox, then the task</p>
+    <pre class="cmd" data-sh>sbx --cloud exec -it claude/llm-praxis-cloud claude</pre>
+    <pre class="prompt" data-id="7-cloud"></pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Cloud</p>
+    <h2>Clean up</h2>
+    <p>Remove the sandbox, the secrets and the deploy key. The GitHub token ends by itself after 1 day.</p>
+    <p class="muted">Without this step, the TTL removes the sandbox, but the deploy key stays on GitHub, and the secrets stay in your Docker account.</p>
+  </div>
+  <div class="term" data-title="clean up">
+    <p class="note">After a /login in the sandbox, run /logout in Claude first</p>
+    <pre class="cmd" data-sh>sbx --cloud rm --force claude/llm-praxis-cloud</pre>
+    <pre class="cmd" data-sh>sbx --cloud secret rm github</pre>
+    <pre class="cmd" data-sh>sbx --cloud secret rm anthropic</pre>
+    <pre class="cmd" data-sh>rm ./cloud_key ./cloud_key.pub</pre>
+    <p class="note">GitHub: the repository, Settings, Deploy keys, Delete</p>
+  </div>
+</section>
+
+<!-- ==== 7. Closing ==================================================== -->
+
+<section class="slide title chapter">
+  <div class="theory">
+    <p class="part">Section 7 of 7</p>
+    <h1>Wrap-up</h1>
+    <p>The sandboxes side by side, what no sandbox closes, my take, and how to run all of this yourself.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>Side by side</h2>
+    <p>The work passed in each setup. Only the reach of the handover differs.</p>
+    <p class="muted">On macOS with Claude Code 2.1.347 and sbx 0.56.</p>
+  </div>
+  <div class="term" data-title="results">
+    <table class="compare cols">
+      <tr><th></th><th>None</th><th>Built-in</th><th>Built-in (deny)</th><th>sbx</th></tr>
+      <tr><td>the work</td><td class="k">passed</td><td class="k">passed</td><td class="k">passed</td><td class="k">passed</td></tr>
+      <tr class="g"><td colspan="5">environment</td></tr>
+      <tr><td>your tokens</td><td class="k">env -i</td><td class="k">env -i</td><td class="k">env -i</td><td class="k">-e only</td></tr>
+      <tr><td>your SSH agent</td><td class="k">env -i</td><td class="k">env -i</td><td class="k">env -i</td><td class="k">unset</td></tr>
+      <tr class="g"><td colspan="5">file system</td></tr>
+      <tr><td>engineer key</td><td class="o">open</td><td class="o">open</td><td class="k">blocked</td><td class="k">not inside</td></tr>
+      <tr><td>other secrets</td><td class="o">open</td><td class="o">open</td><td class="k">blocked</td><td class="k">not inside</td></tr>
+      <tr><td>file tools</td><td class="o">anywhere</td><td class="o">anywhere</td><td class="k">workspace</td><td class="k">microVM</td></tr>
+      <tr class="g"><td colspan="5">network</td></tr>
+      <tr><td>hosts</td><td class="o">open</td><td class="k">3 hosts</td><td class="k">3 hosts</td><td class="o">policy</td></tr>
+    </table>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>What no sandbox closes</h2>
+    <ul>
+      <li>The agent's own key and token still work, inside each sandbox. Their rights are the limit.</li>
+      <li>A prompt injection in a merge request or a log acts with the agent's rights.</li>
+      <li>A key that you put inside the sandbox is the agent's key.</li>
+    </ul>
+    <p>So the order stays: least privilege first, sandboxes next.</p>
+  </div>
+  <div class="term" data-title="the layers">
+    <table class="compare">
+      <tr><th>layer</th><th>answers</th></tr>
+      <tr><td>identity</td><td>who did it</td></tr>
+      <tr><td>permissions</td><td>what it may do, on each system it touches</td></tr>
+      <tr><td>sandbox</td><td>what it can reach from where it runs</td></tr>
+      <tr><td>human review</td><td>who takes the responsibility</td></tr>
+    </table>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>My take</h2>
+    <p class="muted">My opinion, from my own work.</p>
+    <ul>
+      <li>If you use Claude Code every day, a sandbox is an easy next step.</li>
+      <li>They start from opposite ends. The built-in sandbox starts open, and you narrow it down. A microVM or a container starts with nothing, and you add what the work needs.</li>
+      <li>If you know Docker, a container or a Docker sandbox is a small step.</li>
+      <li>A cloud sandbox needs your claude.ai login inside it, or an API key, which costs much more. Its compute is not cheap either, also with the credits.</li>
+    </ul>
+  </div>
+  <div class="term" data-title="my choice">
+    <p class="note">My choice: a small VPS of my own</p>
+<pre class="out wrap rows"><span class="e t"><span class="hl-k">cost</span>    about $5 a month, at Hetzner or Hostinger</span><span class="e t"><span class="hl-k">runs</span>    Claude Code in tmux, 24/7</span><span class="e t"><span class="hl-k">tools</span>   only what I install myself</span><span class="e t"><span class="hl-k">data</span>    disk encryption, no sandbox vendor in between</span><span class="e t"><span class="hl-k">network</span> my own proxy: the agent helps to build it</span></pre>
+    <hr class="term-rule">
+    <p class="note">Docker's new slogan</p>
+<pre class="out" style="font-size: 1.5em"><s>Built to run on trust</s></pre>
+<pre class="out" style="color: var(--amber)"><i>Not really: the engine of Docker Sandboxes is closed source.</i></pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>Run it yourself</h2>
+    <p><code>part-4-sandboxes/README.md</code> has the setup, the tasks and the flow of each session.</p>
+    <p>You need Docker Desktop, Claude Code with a token from <code>claude setup-token</code>, and <code>sbx</code> for the microVM.</p>
+  </div>
+  <div class="term" data-title="start">
+    <pre class="cmd" data-sh>git clone https://github.com/pdiroot/llm-praxis.git</pre>
+    <pre class="cmd" data-sh>cd llm-praxis/part-4-sandboxes</pre>
+    <pre class="cmd" data-sh>cp .env.example .env</pre>
+    <pre class="cmd" data-sh>task playground:start</pre>
+    <pre class="cmd" data-sh>task claude:none</pre>
+  </div>
+</section>
+
+<nav>
+  <button id="prev" aria-label="Previous slide">&larr;</button>
+  <span id="counter"></span>
+  <button id="next" aria-label="Next slide">&rarr;</button>
+</nav>
+
+<script src="prompts.js"></script>
+<script src="slides.js"></script>
+</body>
+</html>
