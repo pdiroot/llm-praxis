@@ -72,13 +72,29 @@ tasks:
     cmds:
       - scripts/incident.sh
 
+  # ---- Slides -----------------------------------------------------------
+
+  slides:build:
+    desc: Generate slides/prompts.js from prompts/*.md
+    cmds:
+      - slides/build.sh
+
+  slides:open:
+    desc: Build the slides and open them in the browser
+    cmds:
+      - slides/build.sh
+      - open slides/index.html
+
   # ---- Dev: checks for this folder --------------------------------------
 
   dev:check:
-    desc: Lint the shell scripts, the YAML files and the Go code
+    desc: Lint the shell scripts, the YAML files and the Go code, and check slides/prompts.js
     cmds:
-      - shellcheck -x scripts/*.sh vm/*.sh vm/deploy-app agent/tool
-      - shfmt -i 2 -d scripts vm agent
+      - shellcheck -x scripts/*.sh vm/*.sh vm/deploy-app agent/tool slides/*.sh
+      - shfmt -i 2 -d scripts vm agent slides
+      - >-
+        bash -c 'diff -u slides/prompts.js <(slides/build.sh /dev/stdout)
+        || { echo "slides/prompts.js is stale: run task slides:build"; exit 1; }'
       - cd app && gofmt -l . | (! grep .) && go vet ./...
       - yamllint .
 

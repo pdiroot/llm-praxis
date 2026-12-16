@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Least privilege first, sandboxes next</title>
+<link rel="stylesheet" href="slides.css">
+</head>
+<body>
+
+<!-- ==== 1. Opening ==================================================== -->
+
+<section class="slide title">
+  <div class="theory">
+    <p class="part">LLM Praxis, part 4</p>
+    <h1>AI sandboxes</h1>
+    <p>Why an AI agent needs a sandbox, and how to run one.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>Why we need them</h2>
+    <p>To do real work, an agent gets a shell, the network and your credentials.</p>
+    <p>Then it reads text that it did not write: web pages, tickets, logs, files in a repository. Any of this text can steer it <b style="color: var(--amber)">the wrong way</b>.</p>
+    <p>A sandbox limits what the agent can reach when it makes a mistake, or when someone else steers it.</p>
+  </div>
+  <div class="term" data-title="what can go wrong">
+<pre class="out">prompt injection  a page or a ticket gives it orders
+leaked key        it reads ~/.ssh or a token file
+wrong folder      rm -rf on more than the project
+exfiltration      it sends data to a host you never chose
+escalation        it uses your sudo, not its own rights</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>The landscape</h2>
+    <ul>
+      <li><b>Claude Code sandbox</b>: built in, one setting away. It wraps each command the agent runs.</li>
+      <li><b>Docker containers</b>: the tool you already know. The agent gets its own file system, but shares the kernel.</li>
+      <li><b>Docker Sandboxes</b>: a microVM for each agent, made for agents, on your machine or in Docker Cloud.</li>
+      <li><b>microsandbox</b>: open-source microVMs from OCI images, with SDKs and an MCP server.</li>
+      <li><b>OpenShell</b>: NVIDIA's open-source runtime, with policies for files, network and processes.</li>
+    </ul>
+  </div>
+  <div class="term" data-title="the boundary of each one">
+    <table class="compare">
+      <tr><th></th><th>boundary</th><th>where</th></tr>
+      <tr><td>Claude Code</td><td class="o">OS sandbox</td><td>your machine</td></tr>
+      <tr><td>Docker containers</td><td class="o">namespaces</td><td>any Docker host</td></tr>
+      <tr><td>Docker Sandboxes</td><td class="o">microVM</td><td>your machine, Docker Cloud</td></tr>
+      <tr><td>microsandbox</td><td class="o">microVM</td><td>your machine</td></tr>
+      <tr><td>OpenShell</td><td class="o">container or microVM</td><td>Docker, Podman, Kubernetes</td></tr>
+    </table>
+    <hr class="term-rule">
+    <p class="note">From each project's own documentation</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>3 levels of isolation</h2>
+    <ul>
+      <li><b>OS sandbox</b>: the kernel limits one process: which files, which hosts. It is light and needs nothing to install. It shares your user, your home folder and your kernel.</li>
+      <li><b>Container</b>: namespaces give the agent its own files, processes and network. The kernel is still shared, so a bug in the kernel is a way out.</li>
+      <li><b>microVM</b>: a small virtual machine with its own kernel. The way out goes through the hypervisor. It costs more, but the agent can even run Docker inside.</li>
+    </ul>
+  </div>
+  <div class="term" data-title="what the agent shares with you">
+    <table class="compare">
+      <tr><th></th><th>OS sandbox</th><th>container</th><th>microVM</th></tr>
+      <tr><td>your user</td><td class="o">shared</td><td class="k">own</td><td class="k">own</td></tr>
+      <tr><td>your files</td><td class="o">rules</td><td class="k">mounts</td><td class="k">mounts</td></tr>
+      <tr><td>processes</td><td class="o">shared</td><td class="k">own</td><td class="k">own</td></tr>
+      <tr><td>network</td><td class="o">proxy</td><td class="k">own</td><td class="k">own</td></tr>
+      <tr><td>kernel</td><td class="o">shared</td><td class="o">shared</td><td class="k">own</td></tr>
+      <tr><td>Docker inside</td><td class="o">no</td><td class="o">host socket</td><td class="k">own engine</td></tr>
+    </table>
+    <hr class="term-rule">
+    <p class="note">Stronger to the right, and heavier</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>3 things to protect</h2>
+    <ul>
+      <li><b>Environment</b>: the tokens and keys in the variables of your shell.</li>
+      <li><b>File system</b>: your home folder, <code>~/.ssh</code>, the configs of your cloud tools, your other projects.</li>
+      <li><b>Network</b>: where the agent can send data, and which of your services it can reach.</li>
+    </ul>
+    <p class="muted">Also: local services. The ssh-agent, the Docker socket and ports on localhost. One mount of the Docker socket opens the whole machine.</p>
+  </div>
+  <div class="term" data-title="how each level protects them">
+    <table class="compare">
+      <tr><th></th><th>OS sandbox</th><th>container</th><th>microVM</th></tr>
+      <tr><td>environment</td><td class="o">inherited</td><td class="k">empty, -e</td><td class="k">empty, -e</td></tr>
+      <tr><td>file system</td><td class="o">deny rules</td><td class="k">mounts only</td><td class="k">mounts only</td></tr>
+      <tr><td>network</td><td class="k">allow list</td><td class="o">open</td><td class="k">allow list</td></tr>
+    </table>
+    <hr class="term-rule">
+    <p class="note">Inherited: start the agent with env -i</p>
+    <p class="note">Open: a plain container reaches the whole internet, until you close it</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>Today</h2>
+    <p>First who the agent is, and what it may do.</p>
+    <p>Then two sandboxes, from the lightest to the strongest, and the same work in each of them.</p>
+  </div>
+  <div class="term" data-title="the agenda">
+<pre class="out">1. Agent identity and least privilege
+2. Our setup
+3. The built-in sandbox of Claude Code
+4. Docker Sandboxes
+5. Advanced topics of Docker Sandboxes
+6. Docker Cloud
+7. Wrap-up</pre>
+    <hr class="term-rule">
+    <p class="note">Each slide has the commands to copy and try yourself</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>Agent identity</h2>
+    <p class="muted">My way of working. You do not have to follow it, but it is what I use for my own work.</p>
+    <ul>
+      <li>I have my identity, and the agent has its own: a GitHub account, a token, and an SSH key to access GitHub and to sign its commits.</li>
+      <li>The agent forks my repository, writes the code, signs its commits and opens a pull request.</li>
+      <li>I review it, merge it and sign the merge with my key. Only I can push to the protected branches.</li>
+    </ul>
+    <p>The agent writes the code. <b style="color: var(--amber)">A human reviews it, accepts it and drives the agent.</b></p>
+  </div>
+  <div class="term" data-title="git log --graph of main, newest first">
+<pre class="out">*   16:42  Engineer  Merge branch 'add-spells'
+|\
+| * 16:31  Agent     feat: add the spell Fireball
+| * 15:44  Agent     feat: add the spell Haste
+| * 14:07  Agent     feat: add the spell Cone of Cold
+| * 11:02  Agent     feat: add the spell Shield
+|/
+*   10:30  Engineer  feat: add the spellbook</pre>
+    <p class="note">Each commit is signed: the agent's key, or mine</p>
+    <hr class="term-rule">
+    <p class="note">What the terms say</p>
+<pre class="out wrap"><span class="e t">GitHub  one free personal account, and one free machine account for automated tasks only. Its human owner is responsible for it.</span><span class="e t">GitLab  a user may be a person or a machine, and each one takes a seat. Service accounts for bots, also on Free. No rule of one account for each person.</span></pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>Least privilege first, sandboxes next</h2>
+    <p>Most sandboxes are made to protect you from a mistake. They are not made to stop an attack that someone plans: a poisoned context, or a prompt injection that steers the agent's decisions.</p>
+    <p>A sandbox helps against that too, because it limits what the agent can reach. But <b style="color: var(--amber)">everything starts with least privilege</b>.</p>
+    <p>When the agent has its own identity, the next step is to narrow its rights to the work it does.</p>
+  </div>
+  <div class="term" data-title="the layers">
+    <table class="compare">
+      <tr><th>layer</th><th>answers</th></tr>
+      <tr><td>identity</td><td>who did it</td></tr>
+      <tr><td>permissions</td><td>what it may do, on each system it touches</td></tr>
+      <tr><td>sandbox</td><td>what it can reach from where it runs</td></tr>
+      <tr><td>human review</td><td>who takes the responsibility</td></tr>
+    </table>
+    <hr class="term-rule">
+    <p class="note">For example, an agent that works on a Kubernetes cluster</p>
+    <p class="note">The sandbox is on, and only the cluster API is allowed</p>
+<pre class="out">$ kubectl auth can-i '*' '*' --all-namespaces
+yes</pre>
+    <p class="note">A ticket says: "clean up the old namespaces, start with prod"</p>
+<pre class="out">$ kubectl delete namespace prod
+namespace "prod" deleted</pre>
+    <p class="note">The sandbox allowed it: the host was on the list, and the token had the permission</p>
+  </div>
+</section>
+
+<nav>
+  <button id="prev" aria-label="Previous slide">&larr;</button>
+  <span id="counter"></span>
+  <button id="next" aria-label="Next slide">&rarr;</button>
+</nav>
+
+<script src="prompts.js"></script>
+<script src="slides.js"></script>
+</body>
+</html>
