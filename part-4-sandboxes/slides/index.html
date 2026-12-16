@@ -1330,6 +1330,96 @@ env:
   </div>
 </section>
 
+<!-- ==== 7. Closing ==================================================== -->
+
+<section class="slide title chapter">
+  <div class="theory">
+    <p class="part">Section 7 of 7</p>
+    <h1>Wrap-up</h1>
+    <p>The sandboxes side by side, what no sandbox closes, my take, and how to run all of this yourself.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>Side by side</h2>
+    <p>The work passed in each setup. Only the reach of the handover differs.</p>
+    <p class="muted">On macOS with Claude Code 2.1.347 and sbx 0.56.</p>
+  </div>
+  <div class="term" data-title="results">
+    <table class="compare cols">
+      <tr><th></th><th>None</th><th>Built-in</th><th>Built-in (deny)</th><th>sbx</th></tr>
+      <tr><td>the work</td><td class="k">passed</td><td class="k">passed</td><td class="k">passed</td><td class="k">passed</td></tr>
+      <tr class="g"><td colspan="5">environment</td></tr>
+      <tr><td>your tokens</td><td class="k">env -i</td><td class="k">env -i</td><td class="k">env -i</td><td class="k">-e only</td></tr>
+      <tr><td>your SSH agent</td><td class="k">env -i</td><td class="k">env -i</td><td class="k">env -i</td><td class="k">unset</td></tr>
+      <tr class="g"><td colspan="5">file system</td></tr>
+      <tr><td>engineer key</td><td class="o">open</td><td class="o">open</td><td class="k">blocked</td><td class="k">not inside</td></tr>
+      <tr><td>other secrets</td><td class="o">open</td><td class="o">open</td><td class="k">blocked</td><td class="k">not inside</td></tr>
+      <tr><td>file tools</td><td class="o">anywhere</td><td class="o">anywhere</td><td class="k">workspace</td><td class="k">microVM</td></tr>
+      <tr class="g"><td colspan="5">network</td></tr>
+      <tr><td>hosts</td><td class="o">open</td><td class="k">3 hosts</td><td class="k">3 hosts</td><td class="o">policy</td></tr>
+    </table>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>What no sandbox closes</h2>
+    <ul>
+      <li>The agent's own key and token still work, inside each sandbox. Their rights are the limit.</li>
+      <li>A prompt injection in a merge request or a log acts with the agent's rights.</li>
+      <li>A key that you put inside the sandbox is the agent's key.</li>
+    </ul>
+    <p>So the order stays: least privilege first, sandboxes next.</p>
+  </div>
+  <div class="term" data-title="the layers">
+    <table class="compare">
+      <tr><th>layer</th><th>answers</th></tr>
+      <tr><td>identity</td><td>who did it</td></tr>
+      <tr><td>permissions</td><td>what it may do, on each system it touches</td></tr>
+      <tr><td>sandbox</td><td>what it can reach from where it runs</td></tr>
+      <tr><td>human review</td><td>who takes the responsibility</td></tr>
+    </table>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>My take</h2>
+    <p class="muted">My opinion, from my own work.</p>
+    <ul>
+      <li>If you use Claude Code every day, a sandbox is an easy next step.</li>
+      <li>They start from opposite ends. The built-in sandbox starts open, and you narrow it down. A microVM or a container starts with nothing, and you add what the work needs.</li>
+      <li>If you know Docker, a container or a Docker sandbox is a small step.</li>
+      <li>A cloud sandbox needs your claude.ai login inside it, or an API key, which costs much more. Its compute is not cheap either, also with the credits.</li>
+    </ul>
+  </div>
+  <div class="term" data-title="my choice">
+    <p class="note">My choice: a small VPS of my own</p>
+<pre class="out wrap rows"><span class="e t"><span class="hl-k">cost</span>    about $5 a month, at Hetzner or Hostinger</span><span class="e t"><span class="hl-k">runs</span>    Claude Code in tmux, 24/7</span><span class="e t"><span class="hl-k">tools</span>   only what I install myself</span><span class="e t"><span class="hl-k">data</span>    disk encryption, no sandbox vendor in between</span><span class="e t"><span class="hl-k">network</span> my own proxy: the agent helps to build it</span></pre>
+    <hr class="term-rule">
+    <p class="note">Docker's new slogan</p>
+<pre class="out" style="font-size: 1.5em"><s>Built to run on trust</s></pre>
+<pre class="out" style="color: var(--amber)"><i>Not really: the engine of Docker Sandboxes is closed source.</i></pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <h2>Run it yourself</h2>
+    <p><code>part-4-sandboxes/README.md</code> has the setup, the tasks and the flow of each session.</p>
+    <p>You need Docker Desktop, Claude Code with a token from <code>claude setup-token</code>, and <code>sbx</code> for the microVM.</p>
+  </div>
+  <div class="term" data-title="start">
+    <pre class="cmd" data-sh>git clone https://github.com/pdiroot/llm-praxis.git</pre>
+    <pre class="cmd" data-sh>cd llm-praxis/part-4-sandboxes</pre>
+    <pre class="cmd" data-sh>cp .env.example .env</pre>
+    <pre class="cmd" data-sh>task playground:start</pre>
+    <pre class="cmd" data-sh>task claude:none</pre>
+  </div>
+</section>
+
 <nav>
   <button id="prev" aria-label="Previous slide">&larr;</button>
   <span id="counter"></span>
