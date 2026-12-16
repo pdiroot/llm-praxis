@@ -11,19 +11,21 @@
   .cards { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
   .card { background: #fffaf0; border: 1px solid #8b5a2b; border-radius: 6px; padding: 0.4rem 0.8rem; cursor: pointer; }
   .card small { color: #6b4f2a; }
-  #detail { background: #fffaf0; border: 2px solid #8b5a2b; border-radius: 8px; padding: 1rem; margin-top: 2rem; display: none; }
+  #detail { background: #fffaf0; color: inherit; border: 2px solid #8b5a2b; border-radius: 8px; padding: 1rem 1.5rem; max-width: 40rem; }
+  #detail::backdrop { background: rgb(43 29 14 / 0.55); }
+  #close { position: absolute; top: 0.4rem; right: 0.6rem; border: 0; background: none; font-size: 1.6rem; cursor: pointer; color: #6b4f2a; }
 </style>
 </head>
 <body>
 <h1>📖 Spellbook</h1>
 <p id="status">Loading the spells…</p>
 <div id="levels"></div>
-<div id="detail"></div>
+<dialog id="detail"><button id="close" aria-label="Close">&times;</button><div id="body"></div></dialog>
 <script>
 const level = (n) => (n === 0 ? "Cantrips" : `Level ${n}`);
 
 async function show(slug) {
-  const detail = document.getElementById("detail");
+  const detail = document.getElementById("body");
   const res = await fetch(`/spells/${slug}`);
   if (!res.ok) {
     detail.textContent = `The spell did not load: HTTP ${res.status}`;
@@ -37,8 +39,16 @@ async function show(slug) {
     if (s.higher_levels) add("p", `At higher levels: ${s.higher_levels}`);
     add("small", `Classes: ${s.classes.join(", ")} · served by ${s.server}, commit ${s.commit}`);
   }
-  detail.style.display = "block";
+  document.getElementById("detail").showModal();
 }
+
+// Close on the X, or on a click outside the box. Esc closes a dialog by itself.
+const dialog = document.getElementById("detail");
+dialog.onclick = (e) => {
+  const r = dialog.getBoundingClientRect();
+  const outside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  if (outside || e.target.id === "close") dialog.close();
+};
 
 async function load() {
   const status = document.getElementById("status");
