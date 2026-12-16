@@ -3,7 +3,7 @@
 # settings of the agent for one mode.
 #
 # builtin: each Bash command runs in the built-in sandbox. It reaches only
-# GitLab and the two VMs, and writes only in the working folder and the
+# GitLab and the two VMs, also with the permission prompts off, and writes only in the working folder and the
 # caches of the agent. It reads most of the home folder, also the engineer's
 # folder. The file tools run outside the sandbox and can write anywhere.
 # builtin-deny: the same, but neither a command nor a file tool can read or
@@ -27,8 +27,11 @@ sandbox='{sandbox: {
   failIfUnavailable: true,
   autoAllowBashIfSandboxed: true,
   allowUnsandboxedCommands: false,
-  network: {allowedDomains: ["gitlab.playground.localhost", "test.playground.localhost",
-    "prod.playground.localhost"]},
+  network: {
+    strictAllowlist: true,
+    allowedDomains: ["gitlab.playground.localhost", "test.playground.localhost",
+      "prod.playground.localhost"]
+  },
   filesystem: {allowWrite: [($demo + "/agent/cache"), ($demo + "/agent/glab")]}
 }}'
 # shellcheck disable=SC2016
