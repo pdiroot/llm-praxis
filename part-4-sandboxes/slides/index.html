@@ -590,7 +590,7 @@ Write    blocks writes outside the working directories</pre>
     <h2>The traps that we hit</h2>
     <ul>
       <li><code>NO_PROXY</code> lists <code>localhost</code>, so a tool skips the proxy for each <code>*.localhost</code> name, and the name does not resolve. Set <code>NO_PROXY</code> on the command.</li>
-      <li>The sandbox sets its own <code>GIT_SSH_COMMAND</code>, which skips your SSH config. Set it on the command.</li>
+      <li>The sandbox replaces your <code>GIT_SSH_COMMAND</code> with its own. Git then reads only <code>~/.ssh/config</code>. For an SSH config in a different folder, add <code>-F</code> to the command of the sandbox.</li>
       <li>In a permission rule, a path with one <code>/</code> is not absolute. Write <code>//</code> for an absolute path.</li>
       <li>Go, npm and pip write caches outside the working folder: add them to <code>allowWrite</code>.</li>
     </ul>
@@ -600,12 +600,13 @@ Write    blocks writes outside the working directories</pre>
     <pre class="cmd" data-sh>NO_PROXY=127.0.0.1 glab api user --jq .username</pre>
 <pre class="out">agent</pre>
     <hr class="term-rule">
-    <p class="note">GIT_SSH_COMMAND with your SSH config</p>
-    <pre class="cmd" data-sh>GIT_SSH_COMMAND="ssh -F ~/agent/ssh_config" \
+    <p class="note">GIT_SSH_COMMAND with an SSH config in a different folder</p>
+    <pre class="cmd" data-sh>GIT_SSH_COMMAND="$GIT_SSH_COMMAND \
+  -F ~/agent/ssh_config" \
   git ls-remote origin main</pre>
 <pre class="out">16a677c4f355cb39035009f4bac05c4971032ca5  refs/heads/main</pre>
     <hr class="term-rule">
-    <p class="note">An SSH config that works with and without the sandbox</p>
+    <p class="note">Only on macOS: an SSH config for plain ssh, with and without the sandbox</p>
 <pre class="out">Match exec "test -n \"$SRT_SSH_PROXY_COMMAND\""
   ProxyCommand /bin/sh -c 'eval "$SRT_SSH_PROXY_COMMAND"' sh %h %p</pre>
   </div>
