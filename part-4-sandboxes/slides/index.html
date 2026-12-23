@@ -905,7 +905,7 @@ SSH_AUTH_SOCK=~/.ssh/claude.sock \
     <pre class="cmd" data-sh>sbx login</pre>
     <pre class="cmd" data-sh>sbx diagnose</pre>
     <pre class="cmd" data-sh>sbx version</pre>
-<pre class="out">sbx version v0.56.0</pre>
+<pre class="out">sbx version v0.57.0</pre>
   </div>
 </section>
 
@@ -1359,7 +1359,7 @@ env:
       <li>Sizes from micro, 1 vCPU, to xl, 16 vCPU. Billed by the second of runtime.</li>
       <li>A published port gets a public HTTPS URL.</li>
     </ul>
-    <p><b style="color: var(--amber)">$250 in cloud credits</b> to try it. They pay for the compute, not for the model.</p>
+    <p><b style="color: var(--amber)">$50 in free credits</b> to try it, or $250 with sbx+ for $20 a month. They pay for the compute, not for the model.</p>
     <p class="muted">A cloud sandbox cannot reach the GitLab on this laptop.</p>
   </div>
   <div class="term" data-title="docker cloud">
@@ -1377,17 +1377,16 @@ env:
 <section class="slide">
   <div class="theory">
     <p class="part">Docker Cloud</p>
-    <h2>Two credentials, both narrow</h2>
+    <h2>The credentials first</h2>
+    <p>A cloud sandbox gets its secrets when it is created, so store them before.</p>
     <ol>
       <li>Make an SSH key, and add its public half to <code>llm-praxis</code> as a deploy key. Leave "Allow write access" off.</li>
       <li>Make a fine-grained token: <code>llm-praxis</code> only, "Contents: read-only", 1 day.</li>
-      <li>Store the token for cloud sandboxes. The proxy adds it to GitHub requests, and the sandbox never sees it.</li>
-      <li>Create the sandbox only now: it gets the token when it is created.</li>
-      <li>Copy the key into the sandbox.</li>
+      <li>Store the token and a login of Claude for cloud sandboxes. The proxy adds them to the requests, and the sandbox sees only placeholders.</li>
     </ol>
   </div>
   <div class="term" data-title="the credentials">
-    <p class="note">1. The SSH key, its public half to the clipboard</p>
+    <p class="note">1. The SSH key, in a folder outside the repository</p>
     <pre class="cmd" data-sh>ssh-keygen -t ed25519 -N '' -C llm-praxis-cloud \
   -f ./cloud_key</pre>
     <pre class="cmd" data-sh>pbcopy &lt; ./cloud_key.pub</pre>
@@ -1396,16 +1395,37 @@ env:
       <tr><td><a href="https://github.com/pdiroot/llm-praxis/settings/keys/new" target="_blank" rel="noopener">Add the deploy key</a></td><td>title llm-praxis-cloud</td></tr>
       <tr><td><a href="https://github.com/settings/personal-access-tokens/new?name=llm-praxis-cloud&amp;expires_in=1&amp;contents=read" target="_blank" rel="noopener">Make the token</a></td><td>select only llm-praxis</td></tr>
     </table>
-    <p class="note">3. The token, for cloud sandboxes</p>
+    <p class="note">3. The token and the login of Claude, for cloud sandboxes</p>
     <pre class="cmd" data-sh>sbx --cloud secret set github</pre>
-    <p class="note">4. The sandbox, after the token: it gets the token at creation</p>
+    <pre class="cmd" data-sh>sbx --cloud secret set anthropic --oauth</pre>
+    <pre class="cmd" data-sh>sbx --cloud secret ls</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">Docker Cloud</p>
+    <h2>The sandbox and its SSH key</h2>
+    <ol>
+      <li>Create the sandbox. The TTL deletes it after 2 hours, also if you forget it.</li>
+      <li>Copy the key into the sandbox. The copy is readable by everyone, and SSH refuses such a key, so <code>chmod</code> comes next.</li>
+      <li>Add the host keys of GitHub. A new sandbox does not know them, and the first clone fails without them.</li>
+    </ol>
+    <p class="muted">Unlike the two secrets, the SSH key is a real file in the sandbox, and the agent can read it. So it is a deploy key: one repository, read-only.</p>
+  </div>
+  <div class="term" data-title="the sandbox">
+    <p class="note">1. The sandbox, after the secrets</p>
     <pre class="cmd" data-sh>sbx --cloud create claude --name llm-praxis-cloud \
   --ttl 2h --on-timeout delete</pre>
-    <p class="note">5. The key, into the sandbox</p>
+    <p class="note">2. The key, into the sandbox</p>
     <pre class="cmd" data-sh>sbx --cloud cp ./cloud_key \
   claude/llm-praxis-cloud:/home/agent/.ssh/id_ed25519</pre>
     <pre class="cmd" data-sh>sbx --cloud exec claude/llm-praxis-cloud \
   chmod 600 /home/agent/.ssh/id_ed25519</pre>
+    <p class="note">3. The host keys of GitHub, from its API</p>
+    <pre class="cmd" data-sh>sbx --cloud exec claude/llm-praxis-cloud sh -c \
+  'gh api meta --jq ".ssh_keys[]" |
+   sed "s/^/github.com /" &gt;&gt; ~/.ssh/known_hosts'</pre>
   </div>
 </section>
 
@@ -1413,16 +1433,14 @@ env:
   <div class="theory">
     <p class="part">Docker Cloud</p>
     <h2>The work in the cloud</h2>
-    <p>Claude clones the repository over SSH with the deploy key, reads it through the GitHub API, and summarizes a part of it. Nothing of your laptop is in the sandbox.</p>
+    <p>Claude clones the repository over SSH with the deploy key, reads it through the GitHub API, and summarizes a part of it. Of your laptop, only the deploy key is in the sandbox.</p>
     <table>
-      <tr><th>Anthropic API key</th><td>For Claude Code and its model. The cloud keeps its own secrets: your local login does not come along, and a <code>/login</code> inside would write the token into the files of the sandbox.</td></tr>
+      <tr><th>Claude login</th><td>For Claude Code and its model. The cloud keeps its own secrets, so your local login does not come along. <code>--oauth</code> stores a login in your Docker account, and the sandbox sees only a placeholder.</td></tr>
       <tr><th>GitHub token</th><td>For the GitHub API. Without it, GitHub allows 60 requests an hour. The proxy adds it, and the sandbox never sees it.</td></tr>
     </table>
   </div>
   <div class="term" data-title="docker cloud">
-    <p class="note">1. The key of Claude, or /login inside and /logout at the end</p>
-    <pre class="cmd" data-sh>sbx --cloud secret set anthropic</pre>
-    <p class="note">2. Claude in the sandbox, then the task</p>
+    <p class="note">Claude in the sandbox, then the task</p>
     <pre class="cmd" data-sh>sbx --cloud exec -it claude/llm-praxis-cloud claude</pre>
     <pre class="prompt" data-id="7-cloud"></pre>
   </div>
@@ -1436,7 +1454,6 @@ env:
     <p class="muted">Without this step, the TTL removes the sandbox, but the deploy key stays on GitHub, and the secrets stay in your Docker account.</p>
   </div>
   <div class="term" data-title="clean up">
-    <p class="note">After a /login in the sandbox, run /logout in Claude first</p>
     <pre class="cmd" data-sh>sbx --cloud rm --force claude/llm-praxis-cloud</pre>
     <pre class="cmd" data-sh>sbx --cloud secret rm github</pre>
     <pre class="cmd" data-sh>sbx --cloud secret rm anthropic</pre>
@@ -1507,7 +1524,7 @@ env:
       <li>If you use Claude Code every day, a sandbox is an easy next step.</li>
       <li>They start from opposite ends. The built-in sandbox starts open, and you narrow it down. A microVM or a container starts with nothing, and you add what the work needs.</li>
       <li>If you know Docker, a container or a Docker sandbox is a small step.</li>
-      <li>A cloud sandbox needs your claude.ai login inside it, or an API key, which costs much more. Its compute is not cheap either, also with the credits.</li>
+      <li>A cloud sandbox needs your claude.ai login, an OAuth token or an API key. The API key costs much more. The compute is not cheap either, also with the credits.</li>
     </ul>
   </div>
   <div class="term" data-title="my choice">
