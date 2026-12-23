@@ -1359,7 +1359,7 @@ env:
       <li>Sizes from micro, 1 vCPU, to xl, 16 vCPU. Billed by the second of runtime.</li>
       <li>A published port gets a public HTTPS URL.</li>
     </ul>
-    <p><b style="color: var(--amber)">$250 in cloud credits</b> to try it. They pay for the compute, not for the model.</p>
+    <p><b style="color: var(--amber)">$50 in free credits</b> to try it, or $250 with sbx+ for $20 a month. They pay for the compute, not for the model.</p>
     <p class="muted">A cloud sandbox cannot reach the GitLab on this laptop.</p>
   </div>
   <div class="term" data-title="docker cloud">
@@ -1415,13 +1415,13 @@ env:
     <h2>The work in the cloud</h2>
     <p>Claude clones the repository over SSH with the deploy key, reads it through the GitHub API, and summarizes a part of it. Nothing of your laptop is in the sandbox.</p>
     <table>
-      <tr><th>Anthropic API key</th><td>For Claude Code and its model. The cloud keeps its own secrets: your local login does not come along, and a <code>/login</code> inside would write the token into the files of the sandbox.</td></tr>
+      <tr><th>Claude login</th><td>For Claude Code and its model. The cloud keeps its own secrets, so your local login does not come along. <code>--oauth</code> stores a login in your Docker account, and the sandbox sees only a placeholder.</td></tr>
       <tr><th>GitHub token</th><td>For the GitHub API. Without it, GitHub allows 60 requests an hour. The proxy adds it, and the sandbox never sees it.</td></tr>
     </table>
   </div>
   <div class="term" data-title="docker cloud">
-    <p class="note">1. The key of Claude, or /login inside and /logout at the end</p>
-    <pre class="cmd" data-sh>sbx --cloud secret set anthropic</pre>
+    <p class="note">1. The login of Claude: run it before you create the sandbox</p>
+    <pre class="cmd" data-sh>sbx --cloud secret set anthropic --oauth</pre>
     <p class="note">2. Claude in the sandbox, then the task</p>
     <pre class="cmd" data-sh>sbx --cloud exec -it claude/llm-praxis-cloud claude</pre>
     <pre class="prompt" data-id="7-cloud"></pre>
