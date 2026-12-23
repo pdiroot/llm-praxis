@@ -590,7 +590,7 @@ Write    blocks writes outside the working directories</pre>
     <h2>The traps that we hit</h2>
     <ul>
       <li><code>NO_PROXY</code> lists <code>localhost</code>, so a tool skips the proxy for each <code>*.localhost</code> name, and the name does not resolve. Set <code>NO_PROXY</code> on the command.</li>
-      <li>The sandbox sets its own <code>GIT_SSH_COMMAND</code>, which skips your SSH config. Set it on the command.</li>
+      <li>The sandbox replaces your <code>GIT_SSH_COMMAND</code> with its own. Git then reads only <code>~/.ssh/config</code>. For an SSH config in a different folder, add <code>-F</code> to the command of the sandbox.</li>
       <li>In a permission rule, a path with one <code>/</code> is not absolute. Write <code>//</code> for an absolute path.</li>
       <li>Go, npm and pip write caches outside the working folder: add them to <code>allowWrite</code>.</li>
     </ul>
@@ -600,12 +600,13 @@ Write    blocks writes outside the working directories</pre>
     <pre class="cmd" data-sh>NO_PROXY=127.0.0.1 glab api user --jq .username</pre>
 <pre class="out">agent</pre>
     <hr class="term-rule">
-    <p class="note">GIT_SSH_COMMAND with your SSH config</p>
-    <pre class="cmd" data-sh>GIT_SSH_COMMAND="ssh -F ~/agent/ssh_config" \
+    <p class="note">GIT_SSH_COMMAND with an SSH config in a different folder</p>
+    <pre class="cmd" data-sh>GIT_SSH_COMMAND="$GIT_SSH_COMMAND \
+  -F ~/agent/ssh_config" \
   git ls-remote origin main</pre>
 <pre class="out">16a677c4f355cb39035009f4bac05c4971032ca5  refs/heads/main</pre>
     <hr class="term-rule">
-    <p class="note">An SSH config that works with and without the sandbox</p>
+    <p class="note">Only on macOS: an SSH config for plain ssh, with and without the sandbox</p>
 <pre class="out">Match exec "test -n \"$SRT_SSH_PROXY_COMMAND\""
   ProxyCommand /bin/sh -c 'eval "$SRT_SSH_PROXY_COMMAND"' sh %h %p</pre>
   </div>
@@ -736,6 +737,120 @@ root</pre>
 <pre class="out">engineer/ssh_config   Operation not permitted
 Read tool             denied by your permission settings
 Write outside         blocks writes outside the working directories</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>Deny all, then allow</h2>
+    <p>First, think about where your Claude Code workspace starts:</p>
+    <ul>
+      <li><b>One repository:</b> the smallest reach.</li>
+      <li><b>One workspace folder:</b> your repositories, your knowledge and one <code>.env</code>. The tree shows this case.</li>
+      <li><b>Your whole home folder:</b> the worst case. The secrets of every tool are inside the workspace, and the folder where you start is always open.</li>
+    </ul>
+    <p>Then close your home folder, and open only what the work needs.</p>
+    <p class="muted">A closed <code>.env</code> does not hide the variables that your shell already loaded. Start Claude Code from a clean shell.</p>
+  </div>
+  <div class="term" data-title="your home folder, seen by the agent">
+<pre class="out"><span class="hl-v">~</span>
+├── <span class="hl-s">workspace/             open: Claude Code starts here</span>
+│   ├── <span class="hl-s">repositories/</span>
+│   │   ├── <span class="hl-s">app/</span>
+│   │   └── <span class="hl-s">infra/</span>
+│   ├── <span class="hl-s">knowledge/</span>
+│   │   └── <span class="hl-s">notes.md</span>
+│   ├── <span class="hl-s">CLAUDE.md</span>
+│   └── <span class="hl-x">.env               closed</span>
+├── <span class="hl-c">.config/</span>
+│   ├── <span class="hl-k">glab-cli/          commands only: the GitLab token</span>
+│   └── <span class="hl-x">other/token.txt    closed</span>
+├── <span class="hl-c">.ssh/</span>
+│   ├── <span class="hl-k">claude.sock        commands only: the SSH agent</span>
+│   ├── <span class="hl-k">gitlab.pub         commands only: the public key</span>
+│   ├── <span class="hl-k">config             commands only</span>
+│   ├── <span class="hl-k">known_hosts        commands only</span>
+│   └── <span class="hl-x">gitlab             closed: the private key</span>
+├── <span class="hl-x">.aws/                  closed</span>
+├── <span class="hl-x">.netrc                 closed</span>
+└── <span class="hl-x">secret.txt             closed</span></pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>Deny all: settings</h2>
+    <ul>
+      <li><code>blockReads…</code> closes the home folder to the file tools and the commands.</li>
+      <li><code>blockWrites…</code> stops writes by the file tools. The sandbox stops writes by commands.</li>
+      <li><code>deny</code> closes each file named <code>.env</code>. Without <code>Edit</code>, a command on macOS can still write to it.</li>
+      <li><code>allowRead</code> opens the GitLab token. Log in with an access token and <code>glab auth login --insecure-storage</code>. Without the flag, the token goes to the keyring.</li>
+    </ul>
+    <p class="muted">Each command can read the token and send data to <code>gitlab.com</code>. Give the token narrow rights. These settings do not limit WebFetch, hooks or MCP servers.</p>
+  </div>
+  <div class="term" data-title="~/deny-all.json">
+<pre class="out">{
+  "permissions": {
+    "blockReadsOutsideWorkingDirectories": true,
+    "blockWritesOutsideWorkingDirectories": true,
+    "deny": [ "Read(~/workspace/**/.env)",
+              "Edit(~/workspace/**/.env)" ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "network": { "strictAllowlist": true,
+                 "allowedDomains": [ "gitlab.com" ] },
+    "filesystem": { "allowRead": [
+      "~/.config/glab-cli",
+      "~/Library/Application Support/glab-cli" ] }
+  }
+}</pre>
+    <p class="note">Only on macOS: the certificates for glab</p>
+    <pre class="cmd" data-sh>export SSL_CERT_FILE=/etc/ssl/cert.pem</pre>
+    <p class="note">Start in the workspace, not in ~</p>
+    <pre class="cmd" data-sh>cd ~/workspace &amp;&amp; claude --settings ~/deny-all.json</pre>
+  </div>
+</section>
+
+<section class="slide">
+  <div class="theory">
+    <p class="part">The built-in sandbox</p>
+    <h2>Add Git over SSH</h2>
+    <p>The private key stays closed. An SSH agent outside the sandbox holds it, and commands ask the agent to sign each login.</p>
+    <ul>
+      <li><b>One key, one host:</b> <code>-h gitlab.com</code> limits the key to GitLab. GitLab must already be in <code>known_hosts</code>.</li>
+      <li><b>A separate agent:</b> commands can use each key in an agent, so do not share your normal one.</li>
+      <li><b>Linux:</b> <code>allowUnixSockets</code> has no effect. Only <code>"allowAllUnixSockets": true</code> in <code>network</code> works. It opens every socket, also Docker and your normal SSH agent.</li>
+    </ul>
+    <p class="muted">A command can still push with the key. If Claude Code only reads, use a read-only deploy key.</p>
+    <p class="muted"><code>allowNewRepositories</code> weakens the sandbox. If you clone yourself, leave it out.</p>
+  </div>
+  <div class="term" data-title="your terminal, and ~/deny-all.json">
+    <p class="note">Your terminal, after each restart of the computer</p>
+    <pre class="cmd" data-sh>rm -f ~/.ssh/claude.sock
+ssh-agent -a ~/.ssh/claude.sock
+SSH_AUTH_SOCK=~/.ssh/claude.sock \
+  ssh-add -h gitlab.com ~/.ssh/gitlab</pre>
+    <p class="note">At the top of ~/.ssh/config</p>
+<pre class="out">Host gitlab.com
+  IdentityFile ~/.ssh/gitlab
+  IdentityAgent ~/.ssh/claude.sock
+  IdentitiesOnly yes</pre>
+    <p class="note">Add to the "allowRead" list</p>
+<pre class="out">"~/.ssh/claude.sock", "~/.ssh/gitlab.pub",
+"~/.ssh/config", "~/.ssh/known_hosts"</pre>
+    <p class="note">Only on macOS: add to "network"</p>
+<pre class="out">"allowUnixSockets": [ "~/.ssh/claude.sock" ]</pre>
+    <p class="note">Only on macOS, for git clone: add to "sandbox"</p>
+<pre class="out">"allowNewRepositories": true</pre>
+    <p class="note">What Claude Code can do now</p>
+<pre class="out">git clone, git push    work
+~/.ssh/gitlab          closed</pre>
   </div>
 </section>
 
