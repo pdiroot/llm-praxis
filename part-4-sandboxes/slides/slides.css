@@ -195,6 +195,7 @@ nav button {
 .term .hl-v { color: #8cc4ff; }
 .term .hl-s { color: var(--green); }
 .term .hl-k { color: var(--amber); }
+.term .hl-x { color: #ff9b8f; }
 
 /* Which terminal tab a step runs in: the Claude session or a plain shell. */
 .term .tab {
